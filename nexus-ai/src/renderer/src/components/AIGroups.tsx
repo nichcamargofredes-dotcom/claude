@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronRight, Download, ExternalLink, Folder } from 'lucide-react'
 import type { AIView, ImportSource } from '@shared/types'
+import { catalogOf } from '@shared/catalog'
 import { importedId } from '@shared/types'
 import { nexus } from '../api'
 import { attempt, tint, useUI } from '../state'
@@ -9,7 +10,7 @@ import { norm } from './Sidebar'
 import { Glyph } from './Stage'
 import { Dialog } from './ui'
 
-const sourceOf = (a: AIView): ImportSource | null => (a.catalogId === 'openai' || a.catalogId === 'anthropic' ? a.catalogId : null)
+const sourceOf = (a: AIView): ImportSource | null => catalogOf(a.catalogId).family ?? null
 const openChat = (s: ImportSource, id: string, ai: string) => void attempt(async () => useUI.getState().open(await nexus.openImported(s, id, ai)))
 const PAGE = 5
 
@@ -62,7 +63,7 @@ export function ImportedHits({ q, none }: { q: string; none: boolean }) {
   const { settings, imports, conversations } = useUI((s) => s.app!)
   const have = new Set(conversations.map((c) => c.id))
   const hits = (['openai', 'anthropic'] as const).flatMap((s) => {
-    const ai = settings.ais.find((a) => a.enabled && a.catalogId === s)
+    const ai = settings.ais.find((a) => a.enabled && sourceOf(a) === s)
     return ai ? (imports[s]?.chats ?? []).filter((c) => norm(c.title).includes(q) && !have.has(importedId(s, c.id))).slice(0, 30).map((c) => ({ ...c, s, ai })) : []
   })
   if (!hits.length) return none ? <small>Nada encontrado</small> : null

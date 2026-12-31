@@ -6,6 +6,7 @@ import type { AIConfig, AIDraft, AppState, Conversation, NexusApi, NexusEvents, 
 import { INVOKE_CHANNELS, importedId } from '@shared/types'
 import { CATALOG, catalogOf } from '@shared/catalog'
 import { callAI, drawAI, listModels, testAI, transcribeAI } from './ai'
+import { accountSetup, accountStatus } from './ai/accounts'
 import { AIError } from './ai/types'
 import { importAttachment, loadAttachment, readText } from './attachments'
 import { Engine, uid } from './engine/engine'
@@ -272,6 +273,8 @@ const api: Handlers = {
     settingsChanged()
   },
   async testAI(d) { const r = await testAI(cleanConfig(d.config), draftKey(d)); meter.unblock(d.config.id); return r },
+  async accountStatus(kind) { return kind === 'claude' || kind === 'codex' ? accountStatus(kind) : { installed: false, loggedIn: false } },
+  async accountSetup(kind) { if (kind === 'claude' || kind === 'codex') await accountSetup(kind) },
   async listModels(d) { return listModels(cleanConfig({ ...d.config, model: d.config.model || '-' }), draftKey(d)) },
 
   async transcribe(raw) {

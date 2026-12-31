@@ -1,12 +1,13 @@
 import type { AdapterKind, AIConfig } from '@shared/types'
 import { catalogOf } from '@shared/catalog'
+import { claudeAccount, codexAccount } from './accounts'
 import { anthropicAdapter } from './anthropic'
 import { compatAdapter, openaiAdapter } from './openai'
 import { costOf } from '../engine/cost'
 import { type Drawing, type Adapter, type ChatRequest, type ChatResult, AIError } from './types'
 
 const ADAPTERS: Record<AdapterKind, Adapter> = {
-  openai: openaiAdapter, anthropic: anthropicAdapter, compat: compatAdapter
+  openai: openaiAdapter, anthropic: anthropicAdapter, compat: compatAdapter, claude: claudeAccount, codex: codexAccount
 }
 
 const resolve = (ai: AIConfig, key: string | null) => {
@@ -53,6 +54,6 @@ export async function testAI(ai: AIConfig, key: string | null): Promise<{ ms: nu
   await callAI(ai, key, {
     system: 'Responda em uma palavra.', maxTokens: 200, quick: true,
     turns: [{ role: 'user', parts: [{ type: 'text', text: 'Responda apenas: ok' }] }]
-  }, () => {}, AbortSignal.timeout(45_000))
+  }, () => {}, AbortSignal.timeout(catalogOf(ai.catalogId).account ? 90_000 : 45_000))
   return { ms: Date.now() - start }
 }

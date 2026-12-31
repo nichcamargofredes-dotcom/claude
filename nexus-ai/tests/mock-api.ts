@@ -56,8 +56,11 @@ export async function mockAPI(reply: Reply, delay = 0): Promise<{ url: string; s
       send('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 50 } })
       send('message_stop', { type: 'message_stop' })
     } else if (provider === 'openai') {
+      const item = { type: 'message', role: 'assistant', id: 'i', status: 'completed', content: [{ type: 'output_text', text: out, annotations: [] }] }
+      send('response.created', { type: 'response.created', response: { id: 'r' } })
       for (const p of parts) { if (res.destroyed) return; send('response.output_text.delta', { type: 'response.output_text.delta', delta: p, item_id: 'i', output_index: 0, content_index: 0 }); await wait() }
-      send('response.completed', { type: 'response.completed', response: { id: 'r', status: 'completed', output: [], usage: { input_tokens: 100, input_tokens_details: { cached_tokens: 20 }, output_tokens: 50 } } })
+      send('response.output_item.done', { type: 'response.output_item.done', output_index: 0, item })
+      send('response.completed', { type: 'response.completed', response: { id: 'r', status: 'completed', output: [], usage: { input_tokens: 100, input_tokens_details: { cached_tokens: 20 }, output_tokens: 50, total_tokens: 150 } } })
     } else {
       for (const p of parts) { send(null, { choices: [{ index: 0, delta: { content: p } }] }); await wait() }
       send(null, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })

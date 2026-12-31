@@ -63,6 +63,17 @@ Na barra lateral, **Nexus** reúne os projetos e as conversas feitos aqui, com o
 - **Atualizações:** o programa instalado procura versões novas, baixa em segundo plano e instala ao fechar, ou na hora pelo aviso na barra lateral. Dá para desligar em Configurações → Execução.
 - O instalador ainda não tem assinatura digital, por isso o Windows avisa na primeira instalação.
 
+## Usar a sua conta, sem chave de API
+
+Em **+ → Minha conta ChatGPT** ou **Minha conta Claude**, o NEXUS usa o limite da conta que você já tem.
+
+- Funciona pelos programas oficiais **Codex** (OpenAI) e **Claude Code** (Anthropic). O botão abre uma janela que instala o programa, se faltar, e faz o login no navegador. O NEXUS não vê nem guarda senha ou token e não altera esses programas.
+- A conta do Claude precisa ser de plano pago: o plano gratuito não inclui o Claude Code. Na do ChatGPT, o limite depende do plano.
+- Chaves de API no computador são ignoradas nesta conexão, para nada ser cobrado por uso.
+- Os programas rodam em uma pasta vazia, sem acesso a arquivos nem a comandos.
+- Pela conta não há geração de imagens nem ditado, e o ChatGPT não lê PDF.
+- Cada pessoa usa a própria conta. A Anthropic orienta produtos de terceiros a usar chave de API e pode restringir esse uso.
+
 ## Quem faz o quê, e quanto gasta
 
 - **Escolha automática.** O NEXUS compara o assunto com os pontos fortes de cada IA. Em cada etapa ele mostra a IA escolhida e, quando há, o motivo.

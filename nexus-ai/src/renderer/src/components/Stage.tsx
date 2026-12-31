@@ -1,10 +1,11 @@
+import { catalogOf } from '@shared/catalog'
 import type { AIConfig, AIUsage, AIView, Run, Step } from '@shared/types'
 import { tint, useUI } from '../state'
 
 /** Sinal de cada IA: pétalas ou raios em quantidades diferentes, para reconhecer sem ler. */
 const GLYPH: Record<string, [petals: number, width: number]> = { openai: [6, 7], anthropic: [10, 2.6], gemini: [4, 8], deepseek: [3, 9], mistral: [5, 6], xai: [4, 3], openrouter: [8, 4], ollama: [2, 9], custom: [7, 4] }
 export const Glyph = ({ id }: { id: string }) => {
-  const [n, w] = GLYPH[id] ?? GLYPH.custom
+  const [n, w] = GLYPH[catalogOf(id).family ?? id] ?? GLYPH.custom
   return <svg viewBox="-20 -20 40 40" aria-hidden>{Array.from({ length: n }, (_, i) =>
     <ellipse key={i} cx="0" cy="-9" rx={w / 2} ry="7" transform={`rotate(${(360 / n) * i})`} fill={w > 5 ? 'none' : 'currentColor'} stroke="currentColor" strokeWidth={w > 5 ? 2 : 0} />)}</svg>
 }
@@ -16,7 +17,7 @@ const place = (i: number, n: number) => {
 }
 const short = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} mi` : n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n))
 export const usageText = (a: AIConfig, u: AIUsage) =>
-  u.level === 'out' ? 'limite de hoje atingido' : u.level === 'blocked' ? 'limite ou saldo no provedor'
+  u.level === 'out' ? 'limite de hoje atingido' : u.level === 'blocked' ? 'no limite do provedor'
     : `${short(u.tokens)}${a.dailyTokens ? ` de ${short(a.dailyTokens)}` : ''} tokens hoje${u.images ? ` · ${u.images}${a.dailyImages ? ` de ${a.dailyImages}` : ''} imagens` : ''}`
 const USE = { livre: 'uso livre', normal: 'pronta', poupar: 'poupando' }
 

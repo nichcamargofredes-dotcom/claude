@@ -1,4 +1,8 @@
-export type AdapterKind = 'openai' | 'anthropic' | 'compat'
+export type AdapterKind = 'openai' | 'anthropic' | 'compat' | AccountKind
+
+/** Programa oficial que usa a conta da pessoa em vez de chave de API. */
+export type AccountKind = 'claude' | 'codex'
+export interface AccountStatus { installed: boolean; loggedIn: boolean }
 
 export interface CatalogModel { id: string; priceIn: number; priceOut: number }
 
@@ -11,6 +15,13 @@ export interface CatalogEntry {
   adapter: AdapterKind
   baseURL?: string
   needsKey: boolean
+  /** Usa a conta da pessoa por um programa oficial. */
+  account?: AccountKind
+  /** Nome dado à IA conectada, quando difere do nome na lista. */
+  short?: string
+  /** Serviço de origem, para as conversas trazidas e o símbolo. */
+  family?: ImportSource
+  note?: string
   /** Página oficial em que a pessoa cria a chave, e a de crédito quando o uso é pré-pago. */
   keyUrl?: string
   billingUrl?: string
@@ -283,6 +294,8 @@ export interface NexusApi {
   removeAI(id: string): Promise<void>
   testAI(draft: AIDraft): Promise<{ ms: number }>
   listModels(draft: AIDraft): Promise<string[]>
+  accountStatus(kind: AccountKind): Promise<AccountStatus>
+  accountSetup(kind: AccountKind): Promise<void>
 
   /** Recebe WAV e devolve o que foi dito. */
   transcribe(wav: Uint8Array): Promise<string>
@@ -317,7 +330,7 @@ export const INVOKE_CHANNELS = [
   'getState', 'finishOnboarding', 'updateSettings',
   'createConversation', 'getConversation', 'updateConversation', 'deleteConversation',
   'send', 'pause', 'resume', 'stop', 'takeOver', 'approve', 'guide', 'pickAttachments',
-  'saveAI', 'removeAI', 'testAI', 'listModels',
+  'saveAI', 'removeAI', 'testAI', 'listModels', 'accountStatus', 'accountSetup',
   'transcribe', 'checkUpdate', 'installUpdate',
   'importChats', 'openImported', 'bringProject', 'removeImport', 'detectVaults', 'chooseVault', 'connectVault', 'disconnectVault', 'listVaultFolders', 'updateVault', 'openNote', 'getImage', 'remember',
   'saveProject', 'deleteProject', 'addProjectFiles', 'removeProjectFile',

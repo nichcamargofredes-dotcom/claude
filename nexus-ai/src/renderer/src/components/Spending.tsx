@@ -44,7 +44,7 @@ export function SpendingPane() {
       <table className="hidden"><caption>Gasto por dia</caption><tbody>{days.filter((d) => d.total).map((d) => <tr key={d.label}><th>{d.label}</th><td>{usd(d.total)}</td></tr>)}</tbody></table></>}
     <h3>Por IA neste mês</h3>
     {rows.length ? <ul className="spend">{rows.map(([id, s]) => { const ai = settings.ais.find((a) => a.id === id); return <li key={id}>
-      <div><Dot ai={ai} /><span className="grow">{ai?.name ?? s.name}</span><b>{s.unpriced && !s.cost ? 'sem preço definido' : `${usd(s.cost)}${s.unpriced ? ' ou mais' : ''}`}</b></div>
+      <div><Dot ai={ai} /><span className="grow">{ai?.name ?? s.name}</span><b>{ai && catalog.find((c) => c.id === ai.catalogId)?.account && !s.cost ? 'incluído na sua conta' : s.unpriced && !s.cost ? 'sem preço definido' : `${usd(s.cost)}${s.unpriced ? ' ou mais' : ''}`}</b></div>
       <div className="track"><i style={{ width: most ? `${(s.cost / most) * 100}%` : 0 }} /></div>
       <small>{many(s.tokens)} tokens{s.images ? ` · ${s.images} ${s.images === 1 ? 'imagem' : 'imagens'}` : ''}</small>
     </li> })}</ul> : <p className="sub">Nenhum uso neste mês ainda.</p>}

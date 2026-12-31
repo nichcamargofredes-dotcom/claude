@@ -20,6 +20,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Testar com os programas oficiais (Claude Code e Codex)
+        run: npx vitest run tests/accounts.test.ts
+        env: { NEXUS_REAL_CLIS: '1' }
       - run: npm run dist
       - name: Instalar o programa gerado
         run: |
@@ -29,7 +32,7 @@ jobs:
           if (!(Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'NEXUS AI.exe')[0].FullName }
           "NEXUS_EXE=$exe" >> $env:GITHUB_ENV
       - name: Testar o programa instalado
-        run: npx playwright test app.spec --trace off
+        run: npx playwright test app.spec account.spec --trace off
         env: { SHOTS: '${{ github.workspace }}/nexus-ai/telas' }
       - name: Testar a atualização automática
         run: |
