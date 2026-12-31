@@ -57,6 +57,14 @@ it('cria a nota, acrescenta mensagens e preserva o que a pessoa escreveu', async
   expect(c.messages[0].content).toBe('Quero planejar a viagem de TREM')
 })
 
+it('título: vale a mudança mais recente, venha do app ou do Obsidian', async () => {
+  const c = talk(); v.saveConversation(c); await v.flush()
+  c.title = 'Título do app'; await v.pullConversation(c)
+  expect(c.title).toBe('Título do app')
+  await put(c.vaultPath!, setFront(await read(c.vaultPath!), { titulo: 'Título do Obsidian' }))
+  await v.pullConversation(c); expect(c.title).toBe('Título do Obsidian')
+})
+
 it('segue a nota movida e traz remoções; nota nova no lugar de outra não sobrescreve', async () => {
   const c = talk(); v.saveConversation(c); await v.flush()
   const old = c.vaultPath!
@@ -122,6 +130,11 @@ it('bloqueia caminhos para fora do Vault e nomes inválidos', async () => {
   await fs.rm(out, { recursive: true })
   expect(readable('.obsidian/app.json', [''])).toBe(false); expect(readable('Pessoal/x.md', [''])).toBe(false); expect(readable('solta.md', [''])).toBe(true)
   expect(safeName('CON')).not.toBe('CON'); expect(safeName('a/b:c?')).toBe('a b c')
+})
+
+it('encontra seções que só têm título', () => {
+  const ix = new SearchIndex(); ix.put('a.md', '# Ideias\n\n## Vender camisetas em março\n\n## Outra coisa\n\ntexto', 0)
+  expect(ix.search('camisetas', { maxChars: 6000, limit: 6 })).toHaveLength(1)
 })
 
 it('índice grande responde rápido', () => {

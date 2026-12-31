@@ -21,14 +21,17 @@ export function chunk(path: string, note: string, mtime: number): Chunk[] {
   const out: Chunk[] = []
   let heading = ''
   let buf = ''
+  let bare = false
   const flush = () => {
-    const text = buf.trim()
+    // Um título sem texto abaixo também é informação.
+    const text = buf.trim() || (bare ? heading : '')
+    bare = false
     if (text.length > 1) out.push({ id: `${path}#${out.length}`, path, title, heading, text, mtime })
     buf = ''
   }
   for (const para of body.split(/\n(?=#{1,6} )|\n{2,}/)) {
     const h = /^#{1,6} (.+)/.exec(para)
-    if (h) { flush(); heading = h[1].trim(); const rest = para.slice(h[0].length).trim(); if (rest) buf = rest; continue }
+    if (h) { flush(); heading = h[1].trim(); bare = true; const rest = para.slice(h[0].length).trim(); if (rest) buf = rest; continue }
     if (buf.length + para.length > MAX_CHUNK) flush()
     for (let i = 0; i < para.length; i += MAX_CHUNK) { if (i) flush(); buf += (buf ? '\n\n' : '') + para.slice(i, i + MAX_CHUNK) }
   }

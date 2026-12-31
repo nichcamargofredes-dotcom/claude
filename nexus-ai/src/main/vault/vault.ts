@@ -229,6 +229,7 @@ export class Vault {
     if ((!this.save.conversas && !force) || !c.messages.length) return
     if (c.projectId) { const p = this.d.project(c.projectId); if (p && !p.vaultPath) this.saveProject(p) }
     this.enqueue(`conv:${c.id}`, async () => {
+      const title = c.title
       const messages = this.noteMessages(c)
       const rel = await this.locate(c.id, c.vaultPath)
       if (rel) {
@@ -247,6 +248,7 @@ export class Vault {
         c.vaultPath = target
         c.synced = Object.fromEntries(parseMessages(note).blocks.map((b) => [b.msg.id, hash(b.msg.content)]))
       }
+      c.syncedTitle = title
       this.d.touched(c)
     })
   }
@@ -276,7 +278,8 @@ export class Vault {
     if (c.messages.length !== before) changed = true
     if (changed) c.messages.sort((a, b) => a.at - b.at)
     const title = readFront(file.note).titulo
-    if (title && title !== c.title) { c.title = title; changed = true }
+    if (title && title !== (c.syncedTitle ?? title)) { c.title = title; changed = true }
+    if (title) c.syncedTitle = title
     if (changed) this.d.touched(c)
     return changed
   }
@@ -301,7 +304,7 @@ export class Vault {
       if (!blocks.length) continue
       conversations.push({
         id: n.id, title: f.titulo || 'Conversa', objective: f.objetivo ?? '', projectId: f['nexus-projeto'] || null, createdAt: created,
-        updatedAt: Date.parse(f.atualizado) || file.mtime, mode: 'manual', participants: null, runs: {}, vaultPath: n.path,
+        updatedAt: Date.parse(f.atualizado) || file.mtime, syncedTitle: f.titulo, mode: 'manual', participants: null, runs: {}, vaultPath: n.path,
         messages: blocks.map((b) => fromNote(b.msg)), synced: Object.fromEntries(blocks.map((b) => [b.msg.id, hash(b.msg.content)]))
       })
     }

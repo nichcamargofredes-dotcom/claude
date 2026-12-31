@@ -115,6 +115,19 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   await p.getByRole('button', { name: 'Executar plano' }).click()
   await p.getByRole('button', { name: 'Interromper' }).click()
   await expect(p.getByText('Interrompido por você.')).toBeVisible()
+
+  // Excluir no meio da execução não deixa rastro no histórico
+  await p.getByRole('button', { name: 'Nova conversa' }).click()
+  await input.fill('Elabore algo para excluir'); await input.press('Enter')
+  await p.getByRole('button', { name: 'Executar plano' }).click()
+  await expect(p.getByText('Em andamento')).toBeVisible()
+  const total = await p.locator('.scroller .item').count()
+  await p.getByRole('button', { name: 'Opções da conversa' }).click()
+  await p.getByRole('menuitem', { name: 'Excluir' }).click()
+  await p.getByRole('button', { name: 'Excluir', exact: true }).click()
+  await expect(p.getByRole('heading', { name: 'Qual é o objetivo?' })).toBeVisible()
+  await p.waitForTimeout(600)
+  expect(await p.locator('.scroller .item').count()).toBe(total - 1)
   slow = false
 
   // Projeto
@@ -148,8 +161,8 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   const root = path.join(vault, 'NEXUS AI')
   const files = (await fs.readdir(root, { recursive: true })).map((f) => f.split(path.sep).join('/'))
   const find = (re: RegExp) => files.filter((f) => re.test(f))
-  expect(find(/^Conversas\/.+\.md$/)).toHaveLength(5)
-  expect(find(/^Tarefas\/.+\.md$/).length).toBe(3)
+  expect(find(/^Conversas\/.+\.md$/)).toHaveLength(6) // a nota da conversa excluída fica, pois a exclusão dela não foi autorizada
+  expect(find(/^Tarefas\/.+\.md$/).length).toBe(4)
   expect(find(/^Pesquisas\/.+\.md$/).length).toBeGreaterThan(0)
   expect(find(/^Resultados\/Plano da loja\.md$/)).toHaveLength(1)
   expect(find(/^Projetos\/Loja de roupas\/(Loja de roupas\.md|Arquivos\/tabela\.csv|Conversas\/.+\.md)$/)).toHaveLength(3)

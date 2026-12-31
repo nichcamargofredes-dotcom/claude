@@ -183,6 +183,8 @@ const api: Handlers = {
   async getConversation(id) {
     const c = await store.conversation(id)
     if (!c) return null
+    // Os trechos ainda não enviados já estão nesta cópia; mandá-los depois duplicaria o texto.
+    flushDeltas()
     // Abre na hora com a cópia local; se a nota foi editada no Obsidian, a tela se atualiza em seguida.
     if (!engine.isActive(id)) void vault.pullConversation(c).catch(() => {})
     return c
@@ -198,7 +200,9 @@ const api: Handlers = {
   },
   async deleteConversation(id, trashNote) {
     const c = await need(id)
+    // Espera a execução encerrar, para que ela não grave a conversa de novo depois de excluída.
     engine.stop(id)
+    while (engine.isActive(id)) await new Promise((r) => setTimeout(r, 20))
     await vault.flush()
     if (c.vaultPath && vault.connected) {
       if (trashNote) await shell.trashItem(vault.absolute(c.vaultPath)).catch(() => { throw new Error('Não foi possível mover a nota para a Lixeira.') })

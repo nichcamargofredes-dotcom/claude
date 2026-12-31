@@ -163,6 +163,8 @@ export interface Conversation {
   vaultPath?: string
   /** Impressão digital de cada mensagem como foi gravada na nota do Vault. */
   synced: Record<string, string>
+  /** Título como está na nota, para distinguir o que mudou no app do que mudou no Obsidian. */
+  syncedTitle?: string
 }
 export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'projectId' | 'updatedAt'>
 
