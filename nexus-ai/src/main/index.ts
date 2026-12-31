@@ -3,13 +3,14 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AIConfig, AIDraft, AppState, Conversation, NexusApi, NexusEvents, Project, Result } from '@shared/types'
-import { INVOKE_CHANNELS } from '@shared/types'
+import { INVOKE_CHANNELS, importedId } from '@shared/types'
 import { CATALOG, catalogOf } from '@shared/catalog'
 import { callAI, drawAI, listModels, testAI } from './ai'
 import { importAttachment, loadAttachment, readText } from './attachments'
 import { Engine, uid } from './engine/engine'
 import { Meter, type MeterData } from './meter'
 import { readJSON } from './fsx'
+import { Imports, readExport } from './importer'
 import { Secrets } from './secrets'
 import { Store } from './store'
 import type { IndexClient } from './vault/indexer-client'
@@ -23,6 +24,7 @@ if (!app.requestSingleInstanceLock()) app.quit()
 let win: BrowserWindow | null = null
 let store: Store
 let meter = new Meter()
+let imports: Imports
 const secrets = new Secrets()
 
 const emit = <K extends keyof NexusEvents>(ch: K, data: NexusEvents[K]) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data) }
@@ -164,7 +166,7 @@ const api: Handlers = {
   async getState() {
     return {
       version: app.getVersion(), settings: settingsView(), catalog: CATALOG, conversations: store.summaries, projects: store.projects,
-      vault: vault.status, secureStorage: Secrets.secure, usage: usageView()
+      vault: vault.status, secureStorage: Secrets.secure, usage: usageView(), imports: imports.index
     }
   },
   async finishOnboarding() { store.settings.onboarded = true; settingsChanged() },
@@ -265,6 +267,51 @@ const api: Handlers = {
   },
   async testAI(d) { const r = await testAI(cleanConfig(d.config), draftKey(d)); meter.unblock(d.config.id); return r },
   async listModels(d) { return listModels(cleanConfig({ ...d.config, model: d.config.model || '-' }), draftKey(d)) },
+
+  async importChats() {
+    const r = await dialog.showOpenDialog(win!, { title: 'Escolha o arquivo de exportação', buttonLabel: 'Trazer conversas', filters: [{ name: 'Exportação do ChatGPT ou do Claude', extensions: ['zip', 'json'] }], properties: ['openFile', 'multiSelections'] })
+    if (r.canceled) return null
+    const p = await readExport(r.filePaths)
+    const source = await imports.add(p)
+    emit('state', { imports: imports.index })
+    return { source, chats: p.chats.length, projects: p.projects.length }
+  },
+  async openImported(source, id, aiId) {
+    const nid = importedId(source, id)
+    if (await store.conversation(nid)) return nid
+    const c = await imports.chat(source, id)
+    const ai = store.settings.ais.find((a) => a.id === aiId)
+    if (!c || !ai) throw new Error('Esta conversa não está mais disponível.')
+    persist({
+      id: nid, title: c.title.slice(0, 80), objective: c.messages[0].content.slice(0, 500), projectId: null, createdAt: c.createdAt, updatedAt: c.updatedAt,
+      mode: 'manual', participants: [ai.id], runs: {}, synced: {},
+      messages: c.messages.map((m) => ({ id: uid(), ...m, ...(m.role === 'ai' ? { aiId: ai.id, aiName: ai.name } : {}) }))
+    })
+    return nid
+  },
+  async bringProject(source, id) {
+    const nid = importedId(source, id)
+    if (store.project(nid)) return nid
+    const x = await imports.project(source, id)
+    if (!x) throw new Error('Este projeto não está mais disponível.')
+    const p: Project = { id: nid, name: x.name.trim().slice(0, 80) || 'Projeto', description: x.description, instructions: x.instructions, createdAt: x.createdAt, files: [] }
+    store.projects.push(p)
+    vault.saveProject(p)
+    await vault.flush()
+    for (const d of x.docs) {
+      const data = Buffer.from(d.content)
+      const name = /\.(md|txt|csv|json)$/i.test(d.name) ? d.name : `${d.name}.md`
+      const file: Project['files'][number] = { id: uid(), name, size: data.length }
+      const rel = await vault.addProjectFile(p, name, data)
+      if (rel) file.vaultPath = rel
+      else await store.putBlob(file.id, data)
+      p.files.push(file)
+    }
+    store.saveProjects()
+    emit('state', { projects: store.projects })
+    return nid
+  },
+  async removeImport(source) { await imports.remove(source); emit('state', { imports: imports.index }) },
 
   async detectVaults() {
     const base = app.getPath('appData')
@@ -425,6 +472,8 @@ void app.whenReady().then(async () => {
   const dir = app.getPath('userData')
   store = new Store(path.join(dir, 'dados'))
   await store.load()
+  imports = new Imports(path.join(dir, 'dados'))
+  await imports.load()
   await secrets.load(path.join(dir, 'dados'))
   let usageTimer: NodeJS.Timeout | null = null
   const tell = () => { usageTimer = null; emit('state', { usage: usageView() }) }

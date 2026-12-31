@@ -340,7 +340,7 @@ export class Engine {
       this.deps.meter.unblock(ai.id)
       return { ...res, cost }
     } catch (e) {
-      if (e instanceof AIError && e.waitMs) this.deps.meter.block(ai.id, e.waitMs)
+      this.refused(run, ai, e)
       // O provedor cobra o que já foi gerado, mesmo em chamadas interrompidas.
       if (produced) {
         const out = estimateTokens(produced)
@@ -378,12 +378,18 @@ export class Engine {
       return img.cost
     } catch (e) {
       if (!step.image) this.deps.meter.add(ai.id, 0, -1)
-      if (e instanceof AIError && e.waitMs) this.deps.meter.block(ai.id, e.waitMs)
+      this.refused(run, ai, e)
       throw e
     } finally {
       a.reserved = Math.max(0, a.reserved - IMAGE_RESERVE)
       a.wake()
     }
+  }
+
+  private refused(run: Run, ai: AIConfig, e: unknown) {
+    if (!(e instanceof AIError)) return
+    if (e.waitMs) this.deps.meter.block(ai.id, e.waitMs)
+    if (e.noCredit) run.noCredit = [...new Set([...(run.noCredit ?? []), ai.catalogId])]
   }
 
   private charge(run: Run, cost: number | null, tokens: number) {
@@ -394,7 +400,7 @@ export class Engine {
 
   /** Pede um JSON; tenta a próxima IA se uma falhar e devolve null se ninguém produzir JSON válido. */
   private async askJSON(a: Active, order: AIConfig[], prompt: string, web = false) {
-    let lastError: unknown
+    const errors: string[] = []
     for (const ai of order.slice(0, 2)) {
       try {
         const res = await this.call(a, ai, {
@@ -406,10 +412,10 @@ export class Engine {
         if (json) return { json, ai }
       } catch (e) {
         if (a.abort.signal.aborted || e instanceof LimitReached) throw e
-        lastError = e
+        errors.push(`${ai.name}: ${(e as Error).message}`)
       }
     }
-    if (lastError) throw lastError
+    if (errors.length) throw new Error(errors.join('\n'))
     return null
   }
 
@@ -503,7 +509,8 @@ export class Engine {
     const order = [...(ready ? [usable.find((x) => x.id === first.id) ?? first] : []), ...others].slice(0, 2)
     if (first && !ready && others.length) step.note = `${first.name} está no limite; ${others[0].name} assumiu.`
     const isFinal = run.direct || !run.steps.some((s) => s.dependsOn.includes(step.id))
-    let error = level === 'out' ? `${first!.name} atingiu o limite diário de tokens.` : 'Nenhuma IA ativa para esta etapa.'
+    const errors: string[] = []
+    const error = level === 'out' ? `${first!.name} atingiu o limite diário de tokens.` : 'Nenhuma IA ativa para esta etapa.'
 
     for (const ai of order) {
       step.output = ''
@@ -531,9 +538,9 @@ export class Engine {
           step.status = 'pending'
           break
         }
-        error = (e as Error).message
+        errors.push(`${ai.name}: ${(e as Error).message}`)
         if (ai !== order[order.length - 1]) step.note = `${ai.name} falhou; ${order[1].name} assumiu.`
-        else { step.status = 'error'; step.error = error }
+        else { step.status = 'error'; step.note = undefined; step.error = errors.join('\n') }
       }
     }
     if (!order.length) { step.status = 'error'; step.error = error }
@@ -546,7 +553,7 @@ export class Engine {
     const text = `<contexto>\nData: ${today()}\n${a.context}</contexto>\n\n${a.run.goal}`
     return {
       system: a.system.get(ai.id)! + '\n' + OUTPUT_PROTOCOL + (ai.use === 'poupar' ? ECONOMY : ''),
-      turns: [...this.history(a, ai.use === 'poupar' ? 20_000 : HISTORY_CHARS), { role: 'user', parts: [...a.parts, { type: 'text', text }] }],
+      turns: [...this.history(a, ai.use === 'poupar' && a.run.participants.length > 1 ? 20_000 : HISTORY_CHARS), { role: 'user', parts: [...a.parts, { type: 'text', text }] }],
       maxTokens: MAX_OUT, web: step.web && ai.web
     }
   }
@@ -645,6 +652,9 @@ export class Engine {
     for (const s of run.steps) if (s.status !== 'done') Object.assign(s, { status: 'pending', error: undefined, note: undefined })
     run.base = { cost: run.cost, steps: run.stepsRun, cycles: run.cycle - 1, ms: run.activeMs }
     run.reason = undefined
+    run.noCredit = undefined
+    // Continuar é um pedido explícito: vale tentar de novo quem tinha sido recusado.
+    for (const id of run.participants) this.deps.meter.unblock(id)
     run.endedAt = undefined
     run.status = run.steps.length ? 'running' : 'planning'
     this.launch(conv, run)

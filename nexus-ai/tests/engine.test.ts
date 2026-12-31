@@ -144,7 +144,7 @@ it('quando uma IA falha, outra assume; se todas falham, o erro aparece', async (
   const ok = await rig((id) => { if (id === 'a') throw new Error('caiu'); return 'salvo' }).send(conv(), 'Oi')
   expect(ok.msg.content).toBe('salvo'); expect(ok.run.steps[0].note).toMatch(/A falhou; B assumiu/)
   const bad = await rig(() => { throw new Error('caiu') }).send(conv(), 'Oi')
-  expect(bad.run.status).toBe('error'); expect(bad.run.reason).toBe('caiu')
+  expect(bad.run.status).toBe('error'); expect(bad.run.reason).toBe('A: caiu\nB: caiu')
 })
 
 it('interpreta planos imperfeitos sem quebrar', () => {
@@ -166,12 +166,23 @@ it('limite diário: a IA perto do fim é poupada, no fim cede a vez, e sem ningu
   expect(() => r.e.send(conv({ participants: ['a'] }), 'Oi', [])).toThrow(/limite diário/)
 })
 
+it('sem crédito em nenhuma: mostra as duas causas e tentar de novo consulta as duas', async () => {
+  let paid = false
+  const r = rig(() => { if (!paid) throw describeStatus(400, 'Your credit balance is too low'); return 'ok' }, { ais: [ai('a', { catalogId: 'openai' }), ai('b')] })
+  const c = conv()
+  const { run } = await r.send(c, 'Oi')
+  expect(run.noCredit).toEqual(['openai', 'anthropic']); expect(run.reason).toMatch(/^A: sem crédito.*\nB: sem crédito/)
+  paid = true
+  const end = r.ended(); r.e.resume(c, run.id); await end
+  expect(run.status).toBe('done'); expect(run.noCredit).toBeUndefined(); expect(r.calls.at(-1)!.id).toBe('a')
+})
+
 it('sem saldo ou no limite do provedor, a IA fica de fora das próximas chamadas', async () => {
   const r = rig((id) => { if (id === 'a') throw describeStatus(429, 'You exceeded your current quota'); return 'salvo' })
   expect((await r.send(conv(), 'Oi')).msg.content).toBe('salvo')
   expect(r.meter.usage(r.st.ais[0]).level).toBe('blocked')
   await r.send(conv(), 'Oi'); expect(r.calls.map((c) => c.id)).toEqual(['a', 'b', 'b'])
-  expect((describeStatus(400, 'Your credit balance is too low') as AIError).waitMs).toBe(3_600_000)
+  expect((describeStatus(400, 'Your credit balance is too low') as AIError).waitMs).toBe(900_000)
   expect(describeStatus(400, 'campo inválido').waitMs).toBe(0)
 })
 

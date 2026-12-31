@@ -3,7 +3,7 @@ import { tint, useUI } from '../state'
 
 /** Sinal de cada IA: pétalas ou raios em quantidades diferentes, para reconhecer sem ler. */
 const GLYPH: Record<string, [petals: number, width: number]> = { openai: [6, 7], anthropic: [10, 2.6], gemini: [4, 8], deepseek: [3, 9], mistral: [5, 6], xai: [4, 3], openrouter: [8, 4], ollama: [2, 9], custom: [7, 4] }
-const Glyph = ({ id }: { id: string }) => {
+export const Glyph = ({ id }: { id: string }) => {
   const [n, w] = GLYPH[id] ?? GLYPH.custom
   return <svg viewBox="-20 -20 40 40" aria-hidden>{Array.from({ length: n }, (_, i) =>
     <ellipse key={i} cx="0" cy="-9" rx={w / 2} ry="7" transform={`rotate(${(360 / n) * i})`} fill={w > 5 ? 'none' : 'currentColor'} stroke="currentColor" strokeWidth={w > 5 ? 2 : 0} />)}</svg>

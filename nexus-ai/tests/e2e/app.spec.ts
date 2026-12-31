@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { type ElectronApplication, type Page, _electron, expect, test } from '@playwright/test'
+import { claudeExport, zip } from '../export-fixture'
 import { mockAPI } from '../mock-api'
 
 /** Percorre o aplicativo real. Só os provedores são substituídos, por um servidor local que fala os mesmos protocolos. */
@@ -48,6 +49,8 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   for (const [name, suffix, model] of [['ChatGPT', '/v1', 'gpt-6.2-sol'], ['Claude', '', 'claude-opus-5-6']]) {
     await p.getByRole('button', { name: 'Adicionar IA' }).click()
     await p.getByRole('button', { name: new RegExp(`^${name}`) }).click()
+    await expect(p.getByRole('button', { name: 'Criar minha chave' })).toBeVisible()
+    if (name === 'ChatGPT') await shot(p, '3a-links')
     await p.getByLabel('Chave de API').fill('sk-segredo-123')
     await p.getByRole('button', { name: 'Usar outro endereço de API' }).click()
     await p.getByLabel('Endereço da API').fill(api.url + suffix)
@@ -155,6 +158,30 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   await expect(p.getByText('Olá! Como posso ajudar?')).toBeVisible()
   const sys = JSON.stringify(api.seen.at(-1)!.body)
   expect(sys).toContain('INSTRUCAO_DO_PROJETO'); expect(sys).toContain('camiseta;90')
+
+  // Conversas e projetos do Claude trazidos pelo arquivo de exportação oficial
+  await fs.writeFile(path.join(base, 'claude.zip'), zip(claudeExport()))
+  await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }) }, path.join(base, 'claude.zip'))
+  const nexusArea = p.getByRole('region', { name: 'Conversas por IA' })
+  await nexusArea.getByRole('button', { name: 'Claude', exact: true }).click()
+  await nexusArea.getByRole('button', { name: 'Trazer do Claude' }).click()
+  await shot(p, '9b-trazer')
+  await p.getByRole('button', { name: 'Escolher o arquivo' }).click()
+  await expect(p.getByText('Trazido do Claude: 8 conversas e 1 projeto.')).toBeVisible()
+  await nexusArea.getByRole('button', { name: /Mostrar mais/ }).click()
+  await shot(p, '9c-lateral')
+  await nexusArea.getByRole('button', { name: 'Assunto 0' }).click()
+  await expect(p.getByText('Resposta antiga 0')).toBeVisible()
+  await input.fill('Oi, continue'); await input.press('Enter')
+  await expect(p.getByText('Olá! Como posso ajudar?')).toBeVisible()
+  expect(api.seen.at(-1)!.provider).toBe('anthropic')
+  expect(JSON.stringify(api.seen.at(-1)!.body)).toContain('Pergunta antiga 0')
+  await nexusArea.getByRole('button', { name: 'Site da clínica' }).click()
+  await expect(p.getByRole('heading', { name: 'Site da clínica' })).toBeVisible()
+  await input.fill('Oi clínica'); await input.press('Enter')
+  await expect(p.getByText('Olá! Como posso ajudar?')).toBeVisible()
+  expect(JSON.stringify(api.seen.at(-1)!.body)).toMatch(/INSTRUCAO_TRAZIDA[\s\S]*DOC_TRAZIDO/)
+
   await p.getByRole('button', { name: 'Configurações' }).click()
   await shot(p, '10-config-ias')
   await expect(p.getByText(/1 de 10 imagens/)).toBeVisible()
@@ -176,7 +203,7 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   const root = path.join(vault, 'NEXUS AI')
   const files = (await fs.readdir(root, { recursive: true })).map((f) => f.split(path.sep).join('/'))
   const find = (re: RegExp) => files.filter((f) => re.test(f))
-  expect(find(/^Conversas\/.+\.md$/)).toHaveLength(7) // a nota da conversa excluída fica, pois a exclusão dela não foi autorizada
+  expect(find(/^Conversas\/.+\.md$/)).toHaveLength(8) // só a conversa trazida que foi continuada entra; a nota da conversa excluída fica, pois a exclusão dela não foi autorizada
   expect(find(/^Tarefas\/.+\.md$/).length).toBe(4)
   expect(find(/^Pesquisas\/.+\.md$/).length).toBeGreaterThan(0)
   expect(find(/^Resultados\/Plano da loja\.md$/)).toHaveLength(1)
@@ -199,7 +226,7 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   await fs.rm(path.join(base, 'dados', 'dados', 'conversas.json'))
   await fs.rm(path.join(base, 'dados', 'dados', 'projetos.json'))
   ;[app, p] = await launch()
-  await p.getByRole('button', { name: /Lembra quando/ }).click()
+  await p.getByRole('button', { name: /Lembra quando/ }).first().click()
   await expect(p.getByText('Mudou para abril.')).toBeVisible()
   await expect(p.getByRole('button', { name: 'Loja de roupas', exact: true })).toBeVisible()
   await app.close()

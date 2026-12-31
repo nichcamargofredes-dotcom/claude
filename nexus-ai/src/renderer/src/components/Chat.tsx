@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, BookOpen, Brain, FileText, Hand, MoreHorizontal, Paperclip, Pause, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpen, Brain, ExternalLink, FileText, Hand, MoreHorizontal, Paperclip, Pause, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
 import type { Attachment, Conversation, GeneratedImage, Message, Run } from '@shared/types'
 import { nexus } from '../api'
 import { attempt, liveRun, tint, useAI, useUI } from '../state'
@@ -20,6 +20,7 @@ function Picture({ img }: { img: GeneratedImage }) {
 const Bubble = memo(function Bubble({ m, run, convId }: { m: Message; run?: Run; convId: string }) {
   const step = run?.direct ? run.steps[0] : undefined
   const ai = useAI(m.aiId ?? step?.aiId)
+  const catalog = useUI((s) => s.app!.catalog)
   const [sources, setSources] = useState(false)
   if (m.role === 'user') return (
     <article className="msg user">
@@ -43,6 +44,7 @@ const Bubble = memo(function Bubble({ m, run, convId }: { m: Message; run?: Run;
       {!live && <footer>
         {run && ['stopped', 'limit', 'error'].includes(run.status) && <button className="text" onClick={() => void attempt(() => nexus.resume(convId, run.id))}>
           <RotateCcw />{run.status === 'limit' ? 'Continuar com novos limites' : run.status === 'error' ? 'Tentar de novo' : 'Continuar de onde parou'}</button>}
+        {run?.noCredit?.map((id) => { const e = catalog.find((x) => x.id === id); return e?.billingUrl && <button key={id} className="text" onClick={() => void nexus.openExternal(e.billingUrl!)}><ExternalLink />Adicionar crédito: {e.name}</button> })}
         {m.content && <CopyButton text={m.content} label="Copiar resposta" />}
         {m.content && <button className="icon small" aria-label="Guardar na memória" title="Guardar na memória do Obsidian" onClick={() => {
           const sel = window.getSelection()?.toString().trim()
@@ -67,7 +69,7 @@ function Composer({ conv }: { conv: Conversation }) {
   const chosen = conv.participants
 
   useEffect(() => { box.current?.focus() }, [conv.id])
-  useLayoutEffect(() => { const t = box.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 220)}px` } }, [text])
+  useLayoutEffect(() => { const t = box.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 220)}px`; t.style.overflowY = t.scrollHeight > 220 ? 'auto' : 'hidden' } }, [text])
 
   const send = async () => {
     const t = text.trim()

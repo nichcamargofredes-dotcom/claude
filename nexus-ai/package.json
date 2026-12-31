@@ -1,7 +1,7 @@
 {
   "name": "nexus-ai",
   "productName": "NEXUS AI",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Várias inteligências artificiais trabalhando juntas, com a memória no seu Obsidian.",
   "author": "NEXUS AI",
   "private": true,
@@ -21,6 +21,7 @@
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/yauzl": "^3.4.0",
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.3",
     "electron-builder": "^26.18.0",
@@ -38,6 +39,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
     "minisearch": "^7.3.0",
-    "openai": "^7.83.0"
+    "openai": "^7.83.0",
+    "yauzl": "^3.4.0"
   }
 }

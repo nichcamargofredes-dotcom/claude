@@ -7,7 +7,7 @@ import type { AIConfig, CatalogEntry } from './types'
  */
 export const CATALOG: CatalogEntry[] = [
   {
-    id: 'openai', name: 'ChatGPT', adapter: 'openai', needsKey: true, keyHint: 'sk-…', web: true,
+    id: 'openai', keyUrl: 'https://platform.openai.com/api-keys', billingUrl: 'https://platform.openai.com/settings/organization/billing/overview', name: 'ChatGPT', adapter: 'openai', needsKey: true, keyHint: 'sk-…', web: true,
     strengths: 'escrita, conversa, resumos, pesquisa na web, organização', use: 'livre', hue: 150, images: ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'],
     models: [
       { id: 'gpt-6.2-sol', priceIn: 2, priceOut: 10 },
@@ -15,7 +15,7 @@ export const CATALOG: CatalogEntry[] = [
     ]
   },
   {
-    id: 'anthropic', name: 'Claude', adapter: 'anthropic', needsKey: true, keyHint: 'sk-ant-…', web: true,
+    id: 'anthropic', keyUrl: 'https://platform.claude.com/settings/keys', billingUrl: 'https://platform.claude.com/buy_credits', name: 'Claude', adapter: 'anthropic', needsKey: true, keyHint: 'sk-ant-…', web: true,
     strengths: 'programação, análise profunda, revisão, correção', use: 'poupar', hue: 18,
     models: [
       { id: 'claude-opus-5-6', priceIn: 4, priceOut: 20 },
@@ -25,28 +25,28 @@ export const CATALOG: CatalogEntry[] = [
     ]
   },
   {
-    id: 'gemini', name: 'Gemini', adapter: 'compat', needsKey: true, web: false, models: [],
+    id: 'gemini', keyUrl: 'https://aistudio.google.com/apikey', name: 'Gemini', adapter: 'compat', needsKey: true, web: false, models: [],
     baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
     strengths: 'documentos longos, imagens, síntese'
   },
   {
-    id: 'deepseek', name: 'DeepSeek', adapter: 'compat', needsKey: true, web: false, models: [],
+    id: 'deepseek', keyUrl: 'https://platform.deepseek.com/api_keys', billingUrl: 'https://platform.deepseek.com/top_up', name: 'DeepSeek', adapter: 'compat', needsKey: true, web: false, models: [],
     baseURL: 'https://api.deepseek.com', strengths: 'raciocínio, matemática, programação'
   },
   {
-    id: 'mistral', name: 'Mistral', adapter: 'compat', needsKey: true, web: false, models: [],
+    id: 'mistral', keyUrl: 'https://console.mistral.ai/api-keys', name: 'Mistral', adapter: 'compat', needsKey: true, web: false, models: [],
     baseURL: 'https://api.mistral.ai/v1', strengths: 'respostas rápidas, textos em vários idiomas'
   },
   {
-    id: 'xai', name: 'Grok', adapter: 'compat', needsKey: true, web: false, models: [],
+    id: 'xai', keyUrl: 'https://console.x.ai', name: 'Grok', adapter: 'compat', needsKey: true, web: false, models: [],
     baseURL: 'https://api.x.ai/v1', strengths: 'raciocínio, respostas diretas'
   },
   {
-    id: 'openrouter', name: 'OpenRouter', adapter: 'compat', needsKey: true, web: false, models: [],
+    id: 'openrouter', keyUrl: 'https://openrouter.ai/settings/keys', billingUrl: 'https://openrouter.ai/settings/credits', name: 'OpenRouter', adapter: 'compat', needsKey: true, web: false, models: [],
     baseURL: 'https://openrouter.ai/api/v1', strengths: 'acesso a vários modelos'
   },
   {
-    id: 'ollama', name: 'Ollama (local)', adapter: 'compat', needsKey: false, web: false, models: [],
+    id: 'ollama', keyUrl: 'https://ollama.com/download', name: 'Ollama (local)', adapter: 'compat', needsKey: false, web: false, models: [],
     baseURL: 'http://localhost:11434/v1', strengths: 'tarefas simples e privadas, sem custo'
   },
   {

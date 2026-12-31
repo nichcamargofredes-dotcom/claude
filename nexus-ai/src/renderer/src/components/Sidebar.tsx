@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, FolderPlus, PanelLeft, Pencil, Search, Settings2, SquarePen } from 'lucide-react'
 import type { ConversationSummary, Project } from '@shared/types'
 import { useUI } from '../state'
+import { AIGroups, ImportedHits } from './AIGroups'
 import { Mark } from './ui'
 
 const Item = ({ c }: { c: ConversationSummary }) => {
@@ -21,7 +22,7 @@ function ProjectGroup({ p, items }: { p: Project; items: ConversationSummary[] }
   </div>
 }
 
-const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+export const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const DAY = 864e5
 const group = (at: number) => { const start = new Date().setHours(0, 0, 0, 0); return at >= start ? 'Hoje' : at >= start - DAY ? 'Ontem' : at >= start - 7 * DAY ? 'Últimos 7 dias' : 'Anteriores' }
 
@@ -40,10 +41,10 @@ export function Sidebar({ onHide }: { onHide(): void }) {
       <button className="item new" onClick={() => void fresh()}><SquarePen />Nova conversa</button>
       <label className="find"><Search /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar conversas" aria-label="Buscar conversas" /></label>
       <div className="scroller">
-        {!q && <><div className="row head"><h2>Projetos</h2><button className="icon small" aria-label="Novo projeto" title="Novo projeto" onClick={() => show({ kind: 'project', id: null })}><FolderPlus /></button></div>
+        {!q && <><AIGroups /><div className="row head"><h2>Projetos</h2><button className="icon small" aria-label="Novo projeto" title="Novo projeto" onClick={() => show({ kind: 'project', id: null })}><FolderPlus /></button></div>
           {projects.map((p) => <ProjectGroup key={p.id} p={p} items={conversations.filter((c) => c.projectId === p.id)} />)}</>}
         {loose.map((c, i) => <div key={c.id}>{!q && (i === 0 || group(loose[i - 1].updatedAt) !== group(c.updatedAt)) && <h2>{group(c.updatedAt)}</h2>}<Item c={c} /></div>)}
-        {q && !loose.length && <small>Nada encontrado</small>}
+        {q && <ImportedHits q={norm(q)} none={!loose.length} />}
       </div>
       <footer>
         <button className="item" title={vault.error ?? vault.path ?? ''} onClick={() => show({ kind: 'settings', tab: 'obsidian' })}>

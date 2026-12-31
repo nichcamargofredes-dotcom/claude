@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Loader, Plus } from 'lucide-react'
+import { Check, ExternalLink, Loader, Plus } from 'lucide-react'
 import { HUES, aiDefaults } from '@shared/catalog'
 import type { AIConfig, AIView, CatalogEntry } from '@shared/types'
 import { nexus } from '../api'
@@ -58,6 +58,11 @@ export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; 
       <input value={c.baseURL ?? ''} onChange={(e) => patch({ baseURL: e.target.value })} placeholder={entry.baseURL ?? ''} required={entry.id === 'custom'} spellCheck={false} /></Field>}
     <Field label={entry.needsKey ? 'Chave de API' : 'Chave de API (opcional)'} hint={secureStorage ? 'Fica cifrada pelo Windows neste computador. Não vai para o Obsidian.' : 'Este sistema não oferece armazenamento seguro: a chave será esquecida ao fechar o app.'}>
       <input type="password" value={key} onChange={(e) => { setKey(e.target.value); setTest({ state: 'idle' }) }} placeholder={initial?.hasKey ? 'Chave salva. Cole outra para trocar.' : entry.keyHint ?? ''} autoComplete="off" spellCheck={false} /></Field>
+    {entry.keyUrl && !c.baseURL && <div className="links">
+      <button type="button" className="text" onClick={() => void nexus.openExternal(entry.keyUrl!)}><ExternalLink />{entry.needsKey ? 'Criar minha chave' : 'Baixar o programa'}</button>
+      {entry.billingUrl && <button type="button" className="text" onClick={() => void nexus.openExternal(entry.billingUrl!)}><ExternalLink />Adicionar crédito</button>}
+      {['openai', 'anthropic'].includes(entry.id) && <small>A assinatura do {entry.name} não inclui a API: ela usa crédito próprio.</small>}
+    </div>}
     <Field label="Modelo" hint={models.length ? `${models.length} modelos disponíveis na sua conta` : ready ? undefined : 'A lista completa aparece depois de informar a chave.'}>
       <input list="modelos" value={c.model} onChange={(e) => setModel(e.target.value)} required spellCheck={false} placeholder="Escolha ou digite" />
       <datalist id="modelos">{options.map((m) => <option key={m} value={m} />)}</datalist></Field>

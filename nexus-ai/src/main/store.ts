@@ -34,6 +34,7 @@ export class Store {
     }
     this.projects = await readJSON<Project[]>(this.file('projetos.json'), [])
     this.index = await readJSON<ConversationSummary[]>(this.file('conversas.json'), [])
+    for (const x of this.index.filter((i) => !i.ais)) { const c = await this.conversation(x.id); if (c) this.summarize(c) }
     // Reconstrói entradas que faltem no índice, caso ele tenha se perdido.
     const have = new Set(this.index.map((c) => c.id))
     for (const f of await fs.readdir(this.file('conversas')).catch(() => [])) {
@@ -68,7 +69,7 @@ export class Store {
   project(id: string | null) { return this.projects.find((p) => p.id === id) ?? null }
 
   private summarize(c: Conversation) {
-    const s = { id: c.id, title: c.title, projectId: c.projectId, updatedAt: c.updatedAt }
+    const s = { id: c.id, title: c.title, projectId: c.projectId, updatedAt: c.updatedAt, ais: [...new Set(c.messages.flatMap((m) => (m.aiId ? [m.aiId] : [])))] }
     const i = this.index.findIndex((x) => x.id === c.id)
     const changed = i < 0 || JSON.stringify(this.index[i]) !== JSON.stringify(s)
     if (i < 0) this.index.push(s)

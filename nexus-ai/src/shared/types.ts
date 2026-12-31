@@ -11,6 +11,9 @@ export interface CatalogEntry {
   adapter: AdapterKind
   baseURL?: string
   needsKey: boolean
+  /** Página oficial em que a pessoa cria a chave, e a de crédito quando o uso é pré-pago. */
+  keyUrl?: string
+  billingUrl?: string
   keyHint?: string
   /** Oferece pesquisa na web nativa pela própria API. */
   web: boolean
@@ -167,6 +170,8 @@ export interface Run {
   /** Consumo já liberado por retomadas anteriores. */
   base: { cost: number; steps: number; cycles: number; ms: number }
   reason?: string
+  /** Provedores (id do catálogo) que recusaram por falta de crédito. */
+  noCredit?: string[]
 }
 
 export interface Conversation {
@@ -187,7 +192,13 @@ export interface Conversation {
   /** Título como está na nota, para distinguir o que mudou no app do que mudou no Obsidian. */
   syncedTitle?: string
 }
-export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'projectId' | 'updatedAt'>
+export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'projectId' | 'updatedAt'> & { ais?: string[] }
+
+/** Serviços cujas conversas podem ser trazidas pelo arquivo de exportação oficial. */
+export type ImportSource = 'openai' | 'anthropic'
+export interface ImportIndex { at: number; chats: { id: string; title: string; updatedAt: number; projectId?: string }[]; projects: { id: string; name: string }[] }
+/** Identificador da conversa do NEXUS criada a partir de uma trazida de fora. */
+export const importedId = (s: ImportSource, id: string) => `${s}-${id}`
 
 export interface ProjectFile { id: string; name: string; size: number; vaultPath?: string }
 export interface Project {
@@ -221,6 +232,7 @@ export interface AppState {
   vault: VaultStatus
   secureStorage: boolean
   usage: Record<string, AIUsage>
+  imports: Partial<Record<ImportSource, ImportIndex>>
 }
 
 export interface ApprovalRequest { id: string; title: string; detail: string; confirm: string; deny: string }
@@ -262,6 +274,11 @@ export interface NexusApi {
   testAI(draft: AIDraft): Promise<{ ms: number }>
   listModels(draft: AIDraft): Promise<string[]>
 
+  importChats(): Promise<{ source: ImportSource; chats: number; projects: number } | null>
+  openImported(source: ImportSource, id: string, aiId: string): Promise<string>
+  bringProject(source: ImportSource, id: string): Promise<string>
+  removeImport(source: ImportSource): Promise<void>
+
   detectVaults(): Promise<VaultCandidate[]>
   chooseVault(): Promise<string | null>
   connectVault(path: string): Promise<VaultTest>
@@ -286,7 +303,7 @@ export const INVOKE_CHANNELS = [
   'createConversation', 'getConversation', 'updateConversation', 'deleteConversation',
   'send', 'pause', 'resume', 'stop', 'takeOver', 'approve', 'guide', 'pickAttachments',
   'saveAI', 'removeAI', 'testAI', 'listModels',
-  'detectVaults', 'chooseVault', 'connectVault', 'disconnectVault', 'listVaultFolders', 'updateVault', 'openNote', 'getImage', 'remember',
+  'importChats', 'openImported', 'bringProject', 'removeImport', 'detectVaults', 'chooseVault', 'connectVault', 'disconnectVault', 'listVaultFolders', 'updateVault', 'openNote', 'getImage', 'remember',
   'saveProject', 'deleteProject', 'addProjectFiles', 'removeProjectFile',
   'answerApproval', 'openExternal'
 ] as const satisfies readonly (keyof NexusApi)[]

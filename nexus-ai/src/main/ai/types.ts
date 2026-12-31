@@ -29,7 +29,7 @@ export interface Adapter {
 
 /** Erro já traduzido para quem usa o app. */
 export class AIError extends Error {
-  constructor(message: string, readonly status?: number, /** Quanto esperar antes de usar esta IA de novo. */ readonly waitMs = 0) { super(message) }
+  constructor(message: string, readonly status?: number, /** Quanto esperar antes de usar esta IA de novo. */ readonly waitMs = 0, readonly noCredit = false) { super(message) }
 }
 
 const NO_CREDIT = /insufficient_quota|exceeded your current quota|credit balance|billing/i
@@ -38,15 +38,15 @@ export function describeStatus(status: number | undefined, raw: string, headers?
   const detail = raw.length > 300 ? raw.slice(0, 300) + '…' : raw
   const known: Record<number, string> = {
     401: 'Chave de API recusada. Confira a chave desta IA nas configurações.',
-    402: 'Sem saldo na conta deste provedor.',
     403: 'Esta chave não tem permissão para usar o modelo.',
     404: 'Modelo ou endereço não encontrado neste provedor.',
     429: 'Limite de uso ou saldo do provedor atingido. Tente de novo em instantes.'
   }
   if (status === undefined) return new AIError(`Sem conexão com o provedor. ${detail}`)
   const retry = Number(headers?.get('retry-after')) || 0
-  const wait = status === 402 || NO_CREDIT.test(raw) ? 3_600_000 : status === 429 ? Math.min(3_600_000, Math.max(60_000, retry * 1000)) : 0
-  if (wait) return new AIError(`${known[status === 402 || NO_CREDIT.test(raw) ? 402 : 429]} (${detail})`, status, wait)
+  if (status === 402 || NO_CREDIT.test(raw)) return new AIError('sem crédito de API na conta. A assinatura do aplicativo não inclui a API.', status, 900_000, true)
+  const wait = status === 429 ? Math.min(3_600_000, Math.max(60_000, retry * 1000)) : 0
+  if (wait) return new AIError(`${known[429]} (${detail})`, status, wait)
   if (known[status]) return new AIError(`${known[status]} (${detail})`, status)
   if (status >= 500) return new AIError(`O provedor está instável no momento (${status}).`, status)
   return new AIError(detail, status)
