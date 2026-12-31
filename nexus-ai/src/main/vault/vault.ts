@@ -32,7 +32,7 @@ const DIRS = { conv: 'Conversas', proj: 'Projetos', task: 'Tarefas', research: '
 const INSTRUCTIONS = `${ROOT}/${DIRS.config}/Instruções para as IAs.md`
 const WELCOME = `${ROOT}/Bem-vindo ao NEXUS AI.md`
 const OUT_EXT = /\.(md|txt|csv|tsv|json|ya?ml|xml|html|css|svg|js|ts|tsx|jsx|py|sql|java|c|cpp|cs|go|rs|rb|php|tex|srt|vtt|ics)$/i
-const KIND: Record<Step['kind'], string> = { pesquisa: 'pesquisa', analise: 'análise', criacao: 'criação', revisao: 'revisão', correcao: 'correção', sintese: 'síntese' }
+const KIND: Record<Step['kind'], string> = { pesquisa: 'pesquisa', analise: 'análise', criacao: 'criação', codigo: 'código', imagem: 'imagem', revisao: 'revisão', correcao: 'correção', sintese: 'síntese' }
 const RUN_LABEL: Record<string, string> = { done: 'concluída', stopped: 'interrompida', limit: 'parou no limite', error: 'falhou' }
 
 const wikilink = (rel: string, label?: string) => `[[${rel.replace(/\.md$/, '')}${label ? `|${label.replace(/[[\]|]/g, ' ')}` : ''}]]`
@@ -326,7 +326,7 @@ export class Vault {
         `## Instrução\n\n${run.goal}`,
         run.guidance.length ? `## Orientações durante a execução\n\n${run.guidance.map((g) => `- ${g}`).join('\n')}` : '',
         `## Colaboração`,
-        ...run.steps.map((s) => ({ ...s, output: extractOutput(s.output).text })).map((s, i) => `### ${i + 1}. ${s.title}\n\n*${by(s.aiId)} · ${KIND[s.kind]}${s.dependsOn.length ? ` · usou: ${s.dependsOn.map((d) => run.steps.find((x) => x.id === d)?.title).join(', ')}` : ''}*\n\n${
+        ...run.steps.map((s) => ({ ...s, output: extractOutput(s.output).text })).map((s, i) => `### ${i + 1}. ${s.title}\n\n*${by(s.aiId)} · ${KIND[s.kind]}${s.why ? ` · escolhida porque: ${s.why.replace(/[*\n]/g, ' ')}` : ''}${s.dependsOn.length ? ` · usou: ${s.dependsOn.map((d) => run.steps.find((x) => x.id === d)?.title).join(', ')}` : ''}*\n\n${
           s.error ? `Falhou: ${s.error}` : s.output && s.output.length < 6000 ? demote(s.output) : s.output ? `${demote(s.output.slice(0, 6000))}\n\n*(trecho; ${s.output.length} caracteres no total)*` : 'Não executada.'}`),
         run.reviews.length ? `## Avaliações\n\n${run.reviews.map((r) => `- Ciclo ${r.cycle}, ${by(r.aiId)}: ${r.done ? 'aprovado' : 'pediu correções'}. ${r.verdict}${r.issues.map((x) => `\n  - ${x}`).join('')}`).join('\n')}` : '',
         `## Resultado final\n\n${msg.content ? demote(msg.content) : 'Sem resultado.'}`
@@ -368,6 +368,14 @@ export class Vault {
   }
 
   /** Grava os arquivos produzidos pelas IAs. Substituir um arquivo existente depende de autorização. */
+  async saveImage(c: Conversation, name: string, data: Buffer): Promise<SavedFile | null> {
+    if (!this.connected || !this.save.resultados) return null
+    const base = this.projectDir(this.d.project(c.projectId))
+    const rel = await this.freePath(base ? `${base}/Arquivos` : `${ROOT}/${DIRS.result}`, safeName(name).slice(0, 60).trim(), '.png')
+    await this.write(rel, data)
+    return { name: path.posix.basename(rel), path: rel }
+  }
+
   async saveFiles(c: Conversation, files: { name: string; content: string }[]): Promise<SavedFile[]> {
     if (!this.connected || !this.save.resultados) return []
     const base = this.projectDir(this.d.project(c.projectId))

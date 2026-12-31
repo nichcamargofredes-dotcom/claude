@@ -2,6 +2,9 @@ export type AdapterKind = 'openai' | 'anthropic' | 'compat'
 
 export interface CatalogModel { id: string; priceIn: number; priceOut: number }
 
+/** livre = pode usar à vontade; poupar = só quando for claramente a melhor para a tarefa. */
+export type AIUse = 'livre' | 'normal' | 'poupar'
+
 export interface CatalogEntry {
   id: string
   name: string
@@ -12,6 +15,10 @@ export interface CatalogEntry {
   /** Oferece pesquisa na web nativa pela própria API. */
   web: boolean
   strengths: string
+  use?: AIUse
+  hue?: number
+  /** Modelos de imagem oferecidos pela API; o primeiro é o sugerido. */
+  images?: string[]
   models: CatalogModel[]
 }
 
@@ -26,10 +33,18 @@ export interface AIConfig {
   baseURL?: string
   web: boolean
   strengths: string
+  use: AIUse
+  /** Limites diários definidos pela pessoa; null = sem limite. */
+  dailyTokens: number | null
+  dailyImages: number | null
+  /** Vazio = não gera imagens. */
+  imageModel: string
   /** US$ por milhão de tokens; null = desconhecido. */
   priceIn: number | null
   priceOut: number | null
 }
+/** blocked = o provedor recusou por limite ou saldo; out = limite diário da pessoa atingido. */
+export interface AIUsage { tokens: number; images: number; level: 'ok' | 'low' | 'out' | 'blocked' }
 export interface AIView extends AIConfig { hasKey: boolean; needsKey: boolean }
 
 export type Mode = 'manual' | 'auto'
@@ -78,6 +93,8 @@ export interface Attachment {
 
 export interface MemoryRef { path: string; title: string }
 export interface SavedFile { name: string; path: string }
+/** Imagem gerada: a cópia local tem o id; path existe quando também foi para o Vault. */
+export interface GeneratedImage { id: string; name: string; path?: string }
 export interface Usage { input: number; cached: number; cacheWrite: number; output: number; searches: number }
 
 export interface Message {
@@ -92,10 +109,11 @@ export interface Message {
   runId?: string
   memory?: MemoryRef[]
   files?: SavedFile[]
+  images?: GeneratedImage[]
   memorized?: string[]
 }
 
-export type StepKind = 'pesquisa' | 'analise' | 'criacao' | 'revisao' | 'correcao' | 'sintese'
+export type StepKind = 'pesquisa' | 'analise' | 'criacao' | 'codigo' | 'imagem' | 'revisao' | 'correcao' | 'sintese'
 export type StepStatus = 'pending' | 'running' | 'done' | 'error' | 'skipped'
 
 export interface Step {
@@ -109,8 +127,11 @@ export interface Step {
   status: StepStatus
   output: string
   cycle: number
+  /** Por que esta IA ficou com a etapa. */
+  why?: string
   note?: string
   error?: string
+  image?: GeneratedImage
   cost?: number
   startedAt?: number
   endedAt?: number
@@ -199,6 +220,7 @@ export interface AppState {
   projects: Project[]
   vault: VaultStatus
   secureStorage: boolean
+  usage: Record<string, AIUsage>
 }
 
 export interface ApprovalRequest { id: string; title: string; detail: string; confirm: string; deny: string }
@@ -247,6 +269,7 @@ export interface NexusApi {
   listVaultFolders(): Promise<string[]>
   updateVault(patch: Partial<Omit<VaultSettings, 'path'>>): Promise<void>
   openNote(path: string): Promise<void>
+  getImage(id: string): Promise<string | null>
   remember(convId: string, text: string): Promise<void>
 
   saveProject(p: Pick<Project, 'id' | 'name' | 'description' | 'instructions'>): Promise<Project>
@@ -263,7 +286,7 @@ export const INVOKE_CHANNELS = [
   'createConversation', 'getConversation', 'updateConversation', 'deleteConversation',
   'send', 'pause', 'resume', 'stop', 'takeOver', 'approve', 'guide', 'pickAttachments',
   'saveAI', 'removeAI', 'testAI', 'listModels',
-  'detectVaults', 'chooseVault', 'connectVault', 'disconnectVault', 'listVaultFolders', 'updateVault', 'openNote', 'remember',
+  'detectVaults', 'chooseVault', 'connectVault', 'disconnectVault', 'listVaultFolders', 'updateVault', 'openNote', 'getImage', 'remember',
   'saveProject', 'deleteProject', 'addProjectFiles', 'removeProjectFile',
   'answerApproval', 'openExternal'
 ] as const satisfies readonly (keyof NexusApi)[]

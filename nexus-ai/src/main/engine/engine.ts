@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type {
-  AIConfig, Attachment, Conversation, MemoryRef, Message, Mode, Project, Run, RunStatus, Settings, Step
+  AIConfig, Attachment, Conversation, GeneratedImage, MemoryRef, Message, Mode, Project, Run, RunStatus, Settings, Step
 } from '@shared/types'
 import type { ChatRequest, ChatResult, ChatTurn, Part } from '../ai/types'
 import { costOf, estimateRequest, estimateTokens } from './cost'
 import { ensureSingleFinal, extractJSON, extractOutput, leaves, parseSteps } from './parse'
+import type { Meter } from '../meter'
+import { AIError, type Drawing } from '../ai/types'
+import { byUse, pick, spare, wantsImage } from './route'
 import { fold } from '../vault/search'
 import { OUTPUT_PROTOCOL, baseSystem, guidanceBlock, plannerPrompt, reviewerPrompt, stepPrompt, today } from './prompts'
 
@@ -12,6 +15,9 @@ export interface EngineDeps {
   settings(): Settings
   project(id: string | null): Project | null
   call(ai: AIConfig, req: ChatRequest, onDelta: (t: string) => void, signal: AbortSignal): Promise<ChatResult>
+  draw(ai: AIConfig, prompt: string, signal: AbortSignal): Promise<Drawing>
+  saveImage(conv: Conversation, name: string, data: Buffer): Promise<GeneratedImage>
+  meter: Meter
   /** Trechos relevantes do Vault, já limitados em tamanho. */
   recall(query: string, conv: Conversation): Promise<{ text: string; refs: MemoryRef[] }>
   /** Instruções permanentes escritas pela pessoa no Vault. */
@@ -47,6 +53,9 @@ interface Active {
 const MAX_OUT = 16_000
 const MIN_OUT = 1_500
 const HISTORY_CHARS = 60_000
+/** Reserva no orçamento para cada imagem, acima do custo usual da qualidade média. */
+const IMAGE_RESERVE = 0.25
+const ECONOMY = '\nEsta pessoa quer poupar o seu uso: seja denso e breve, sem repetir o pedido nem o material recebido.'
 /** Pedidos que costumam valer um plano. Aplicado ao texto sem acentos. */
 const TASK = /\b(cri(e|a|ar|em)|desenvolv\w*|analis(e|a|ar|em)|pesquis(e|a|ar)|compar(e|a|ar)|escrev\w*|elabor\w*|planej(e|a|ar)|plano|revis(e|a|ar)|projet(e|ar)|constru(a|ir)|fa(ca|z|zer)|mont(e|a|ar)|resum(a|ir)|relatorio|estud(e|ar)|investig\w*|prepar(e|a|ar)|organiz(e|a|ar)|otimiz\w*|corrij\w*|corrigir|melhor(e|ar)|estrategia)\b/
 
@@ -62,15 +71,25 @@ export class Engine {
   private participants(conv: Conversation): AIConfig[] {
     const on = this.deps.settings().ais.filter((a) => a.enabled)
     const chosen = conv.participants?.length ? on.filter((a) => conv.participants!.includes(a.id)) : on
-    return chosen
+    const levels = new Map(chosen.map((a) => [a.id, this.deps.meter.usage(a).level]))
+    const within = chosen.filter((a) => levels.get(a.id) !== 'out')
+    const free = within.filter((a) => levels.get(a.id) !== 'blocked')
+    // Perto do limite diário, a IA passa a ser poupada. Se todas estiverem bloqueadas pelo provedor, vale tentar assim mesmo.
+    return (free.length ? free : within).map((a) => (levels.get(a.id) === 'low' ? { ...a, use: 'poupar' as const } : a))
   }
 
   /** Registra a mensagem e inicia a execução. Resolve assim que a execução começou, não quando termina. */
   send(conv: Conversation, text: string, attachments: Attachment[]): void {
     if (this.active.has(conv.id)) throw new Error('Esta conversa já está em execução.')
     const ais = this.participants(conv)
-    if (!ais.length) throw new Error(this.deps.settings().ais.length
-      ? 'Nenhuma das IAs escolhidas está ativa.' : 'Adicione uma IA para começar.')
+    const all = this.deps.settings().ais
+    if (!ais.length) throw new Error(!all.length ? 'Adicione uma IA para começar.'
+      : all.some((x) => x.enabled && (!conv.participants?.length || conv.participants.includes(x.id)))
+        ? 'O limite diário de tokens foi atingido. Aumente o limite nas configurações ou inclua outra IA.' : 'Nenhuma das IAs escolhidas está ativa.')
+    const picture = wantsImage(text) && text.length < 400 && (fold(text).match(new RegExp(TASK, 'g'))?.length ?? 0) <= 1
+    const artist = this.artists(ais)[0]
+    if (picture && !artist && ais.some((x) => x.imageModel)) throw new Error('A cota de imagens de hoje acabou. Aumente o limite nas configurações ou tente amanhã.')
+    const drawNow = picture && !!artist && !attachments.length
 
     // Um plano deixado sem resposta é encerrado quando a conversa segue em frente.
     for (const r of Object.values(conv.runs)) if (r.status === 'awaiting') { r.status = 'stopped'; r.reason = 'Plano descartado.' }
@@ -78,7 +97,7 @@ export class Engine {
     const now = Date.now()
     const user: Message = { id: uid(), role: 'user', content: text, at: now, ...(attachments.length ? { attachments } : {}) }
     const run: Run = {
-      id: uid(), goalMessageId: user.id, goal: text, mode: conv.mode, direct: this.isSimple(conv, ais, text, attachments),
+      id: uid(), goalMessageId: user.id, goal: text, mode: conv.mode, direct: drawNow || this.isSimple(conv, ais, text, attachments),
       participants: ais.map((a) => a.id), status: 'planning', steps: [], reviews: [], guidance: [], cycle: 1,
       cost: 0, costPartial: false, tokens: 0, calls: 0, stepsRun: 0, startedAt: now, activeMs: 0,
       base: { cost: 0, steps: 0, cycles: 0, ms: 0 }
@@ -90,10 +109,23 @@ export class Engine {
     conv.messages.push(user, { id: uid(), role: 'ai', content: '', at: now, runId: run.id })
     conv.runs[run.id] = run
     if (run.direct) {
-      run.steps = [this.directStep(this.coordinator(ais).id, text)]
+      run.steps = [drawNow ? { ...this.directStep(artist.id, text), title: 'Criar a imagem', kind: 'imagem', web: false } : this.directStep(this.coordinator(ais, text).id, text)]
       run.status = 'running'
     }
     this.launch(conv, run)
+  }
+
+  private artists(ais: AIConfig[]) { return ais.filter((a) => this.deps.meter.imagesLeft(a) > 0) }
+
+  /** Etapas de imagem só ficam com quem gera imagens e dentro da cota; as que sobram viram uma descrição em texto. */
+  private assignImages(steps: Step[], ais: AIConfig[]): Step[] {
+    const artist = this.artists(ais)[0]
+    let left = artist ? Math.min(4, this.deps.meter.imagesLeft(artist)) : 0
+    return steps.map((s) => {
+      if (s.kind !== 'imagem') return s
+      if (left-- > 0) return { ...s, aiId: artist.id, web: false }
+      return { ...s, kind: 'criacao', instruction: `Descreva em texto a imagem pedida, avisando que ela não foi gerada:\n${s.instruction}`, note: 'Sem cota para gerar esta imagem.' }
+    })
   }
 
   /** Evita uma chamada de planejamento quando ela não mudaria nada. */
@@ -112,9 +144,10 @@ export class Engine {
     }
   }
 
-  private coordinator(ais: AIConfig[]) {
+  /** A IA fixada pela pessoa ou, no automático, a mais adequada ao pedido. */
+  private coordinator(ais: AIConfig[], text = '') {
     const id = this.deps.settings().coordinatorId
-    return ais.find((a) => a.id === id) ?? ais[0]
+    return ais.find((a) => a.id === id) ?? pick(ais, text)
   }
   private ai(id: string) { return this.deps.settings().ais.find((a) => a.id === id) }
 
@@ -204,6 +237,12 @@ export class Engine {
       msg.memorized = out.memories.length ? out.memories : undefined
       files = run.status === 'stopped' || run.status === 'error' ? [] : out.files
     }
+    const images = run.steps.flatMap((s) => (s.image ? [s.image] : []))
+    if (images.length) {
+      msg.images = images
+      // O Obsidian mostra a imagem dentro da nota da conversa.
+      msg.content = [run.direct ? '' : msg.content, ...images.flatMap((x) => (x.path ? [`![[${x.path}]]`] : run.direct ? [`Imagem criada: ${x.name}`] : []))].filter(Boolean).join('\n\n')
+    }
     msg.memory = a.memory.length ? a.memory : undefined
     this.deps.changed(conv)
     this.deps.finished(conv, run, msg, files)
@@ -244,7 +283,7 @@ export class Engine {
     a.abort.signal.throwIfAborted()
   }
 
-  private history(a: Active): ChatTurn[] {
+  private history(a: Active, max: number): ChatTurn[] {
     const { conv, run } = a
     const idx = conv.messages.findIndex((m) => m.id === run.goalMessageId)
     const turns: ChatTurn[] = []
@@ -253,7 +292,7 @@ export class Engine {
       const m = conv.messages[i]
       if (!m.content) continue
       size += m.content.length
-      if (size > HISTORY_CHARS) break
+      if (size > max) break
       const names = m.attachments?.length ? `\n[anexos enviados nesta mensagem: ${m.attachments.map((x) => x.name).join(', ')}]` : ''
       turns.unshift({ role: m.role === 'user' ? 'user' : 'assistant', parts: [{ type: 'text', text: m.content + names }] })
     }
@@ -287,6 +326,9 @@ export class Engine {
       }
       worst = inCost + (req.maxTokens * ai.priceOut) / 1e6
     }
+    const day = this.deps.meter.tokensLeft(ai)
+    if (day <= 0) throw new AIError(`${ai.name} atingiu o limite diário de tokens.`)
+    if (Number.isFinite(day)) req = { ...req, maxTokens: Math.min(req.maxTokens, Math.max(MIN_OUT, Math.floor(day - estIn))) }
     a.reserved += worst
     run.calls++
     let produced = 0
@@ -294,16 +336,52 @@ export class Engine {
       const res = await this.deps.call(ai, req, (t) => { produced += t.length; onDelta(t) }, a.abort.signal)
       const cost = costOf(ai, res.usage)
       this.charge(run, cost, res.usage.input + res.usage.cached + res.usage.cacheWrite + res.usage.output)
+      this.deps.meter.add(ai.id, res.usage.input + res.usage.cacheWrite + res.usage.output)
+      this.deps.meter.unblock(ai.id)
       return { ...res, cost }
     } catch (e) {
+      if (e instanceof AIError && e.waitMs) this.deps.meter.block(ai.id, e.waitMs)
       // O provedor cobra o que já foi gerado, mesmo em chamadas interrompidas.
       if (produced) {
         const out = estimateTokens(produced)
         this.charge(run, costOf(ai, { input: estIn, cached: 0, cacheWrite: 0, output: out, searches: 0 }), estIn + out)
+        this.deps.meter.add(ai.id, estIn + out)
       }
       throw e
     } finally {
       a.reserved = Math.max(0, a.reserved - worst)
+      a.wake()
+    }
+  }
+
+  private async draw(a: Active, ai: AIConfig, step: Step): Promise<number> {
+    const { run, conv } = a
+    const { maxCostUSD } = this.deps.settings().limits
+    while (maxCostUSD - (run.cost - run.base.cost) - a.reserved < IMAGE_RESERVE) {
+      a.abort.signal.throwIfAborted()
+      if (a.reserved <= 1e-12) {
+        a.limit = `Limite de orçamento atingido (US$ ${maxCostUSD.toFixed(2)}).`
+        throw new LimitReached(a.limit)
+      }
+      await a.waiting
+    }
+    if (this.deps.meter.imagesLeft(ai) <= 0) throw new AIError('A cota de imagens de hoje acabou.')
+    a.reserved += IMAGE_RESERVE
+    run.calls++
+    this.deps.meter.add(ai.id, 0, 1)
+    try {
+      const base = step.dependsOn.map((d) => run.steps.find((s) => s.id === d)?.output ?? '').filter(Boolean).map((t) => cut(t, 4000)).join('\n\n')
+      const img = await this.deps.draw(ai, [step.instruction, base && `Contexto:\n${base}`, guidanceBlock(run)].filter(Boolean).join('\n\n'), a.abort.signal)
+      this.charge(run, img.cost, img.tokens)
+      step.image = await this.deps.saveImage(conv, run.direct ? run.goal : step.title, img.data)
+      step.output = `Imagem criada: ${step.image.name}`
+      return img.cost
+    } catch (e) {
+      if (!step.image) this.deps.meter.add(ai.id, 0, -1)
+      if (e instanceof AIError && e.waitMs) this.deps.meter.block(ai.id, e.waitMs)
+      throw e
+    } finally {
+      a.reserved = Math.max(0, a.reserved - IMAGE_RESERVE)
       a.wake()
     }
   }
@@ -343,16 +421,21 @@ export class Engine {
     const ais = this.participants(conv)
     const lead = this.coordinator(ais)
     const mustUseAll = !!conv.participants && conv.participants.length > 1
-    const out = ais.length === 1 && run.mode === 'manual' ? null : await this.askJSON(a, [lead, ...ais.filter((x) => x !== lead)], plannerPrompt({
-      goal: run.goal, context: a.context, ais, mode: run.mode, maxSteps: Math.min(6, limits.maxSteps), mustUseAll
+    const out = ais.length === 1 && run.mode === 'manual' ? null : await this.askJSON(a, [lead, ...byUse(ais.filter((x) => x !== lead))], plannerPrompt({
+      goal: run.goal, context: a.context, ais, mode: run.mode, maxSteps: Math.min(6, limits.maxSteps), mustUseAll,
+      images: Math.max(0, ...ais.map((x) => this.deps.meter.imagesLeft(x)))
     }))
-    const steps = out?.json.modo === 'equipe' ? parseSteps(out.json.etapas, ais, 1, limits.maxSteps) : []
+    const planned = out?.json.modo === 'equipe' ? parseSteps(out.json.etapas, ais, 1, limits.maxSteps) : []
+    // Quando a pessoa escolhe as IAs da conversa, a divisão proposta entre elas é mantida.
+    const steps = this.assignImages(mustUseAll ? planned : spare(planned, ais), ais)
     if (steps.length) {
       run.steps = ensureSingleFinal(steps, lead.id, 1)
     } else {
       const n = Number(/\d+/.exec(String(out?.json.responsavel ?? ''))?.[0] ?? 0)
       run.direct = true
-      run.steps = [this.directStep((ais[n - 1] ?? lead).id, run.goal)]
+      const fit = pick(ais, run.goal)
+      const said = ais[n - 1] ?? fit
+      run.steps = [this.directStep((said.use === 'poupar' ? fit : said).id, run.goal)]
       await this.prepare(a)
     }
     const title = out?.json.titulo
@@ -411,14 +494,26 @@ export class Engine {
     this.deps.changed(conv)
 
     const first = this.ai(step.aiId)
-    const others = this.participants(conv).filter((x) => x.id !== step.aiId)
-    const order = [...(first?.enabled ? [first] : []), ...others].slice(0, 2)
+    const usable = this.participants(conv)
+    const draws = step.kind === 'imagem'
+    const others = byUse(draws ? this.artists(usable).filter((x) => x.id !== step.aiId) : usable.filter((x) => x.id !== step.aiId))
+    // A IA prevista cede a vez se chegou ao limite depois de o plano ter sido feito.
+    const level = first && this.deps.meter.usage(first).level
+    const ready = first?.enabled && level !== 'out' && (level !== 'blocked' || !others.length)
+    const order = [...(ready ? [usable.find((x) => x.id === first.id) ?? first] : []), ...others].slice(0, 2)
+    if (first && !ready && others.length) step.note = `${first.name} está no limite; ${others[0].name} assumiu.`
     const isFinal = run.direct || !run.steps.some((s) => s.dependsOn.includes(step.id))
-    let error = 'Nenhuma IA ativa para esta etapa.'
+    let error = level === 'out' ? `${first!.name} atingiu o limite diário de tokens.` : 'Nenhuma IA ativa para esta etapa.'
 
     for (const ai of order) {
       step.output = ''
       try {
+        if (draws) {
+          step.cost = await this.draw(a, ai, step)
+          step.aiId = ai.id
+          step.status = 'done'
+          break
+        }
         const req = run.direct ? this.directRequest(a, ai, step) : this.stepRequest(a, ai, step, isFinal)
         const res = await this.call(a, ai, req, (t) => {
           step.output += t
@@ -450,20 +545,25 @@ export class Engine {
     // Data e memória mudam a cada mensagem, por isso ficam no último turno e não invalidam o cache.
     const text = `<contexto>\nData: ${today()}\n${a.context}</contexto>\n\n${a.run.goal}`
     return {
-      system: a.system.get(ai.id)! + '\n' + OUTPUT_PROTOCOL,
-      turns: [...this.history(a), { role: 'user', parts: [...a.parts, { type: 'text', text }] }],
+      system: a.system.get(ai.id)! + '\n' + OUTPUT_PROTOCOL + (ai.use === 'poupar' ? ECONOMY : ''),
+      turns: [...this.history(a, ai.use === 'poupar' ? 20_000 : HISTORY_CHARS), { role: 'user', parts: [...a.parts, { type: 'text', text }] }],
       maxTokens: MAX_OUT, web: step.web && ai.web
     }
   }
 
   private stepRequest(a: Active, ai: AIConfig, step: Step, final: boolean): ChatRequest {
+    // Poupar: menos material repassado, sem reenviar anexos já lidos por outra etapa e menos raciocínio onde ele não faz falta.
+    const save = ai.use === 'poupar'
+    const heavy = ['codigo', 'analise', 'correcao'].includes(step.kind)
+    const whole = !save || ['codigo', 'correcao', 'revisao'].includes(step.kind)
     const results = step.dependsOn.map((d) => a.run.steps.find((s) => s.id === d)!).map((s) => ({
-      step: s, by: this.ai(s.aiId)?.name ?? 'IA', text: cut(s.output, 60_000)
+      step: s, by: this.ai(s.aiId)?.name ?? 'IA', text: cut(s.output, whole ? 60_000 : 20_000)
     }))
     return {
-      system: a.system.get(ai.id)!,
-      turns: [{ role: 'user', parts: [...a.parts, { type: 'text', text: stepPrompt({ run: a.run, step, context: a.context, results, final }) }] }],
-      maxTokens: MAX_OUT, web: step.web && ai.web
+      system: a.system.get(ai.id)! + (save ? ECONOMY : ''),
+      quick: save && !heavy,
+      turns: [{ role: 'user', parts: [...(save && step.dependsOn.length ? [] : a.parts), { type: 'text', text: stepPrompt({ run: a.run, step, context: a.context, results, final }) }] }],
+      maxTokens: save && !heavy ? 8000 : MAX_OUT, web: step.web && ai.web
     }
   }
 
@@ -478,7 +578,7 @@ export class Engine {
 
     const ais = this.participants(conv)
     // Quem avalia não é quem escreveu, sempre que houver outra IA.
-    const order = [...ais.filter((x) => x.id !== best.aiId), ...ais.filter((x) => x.id === best.aiId)]
+    const order = [...byUse(ais.filter((x) => x.id !== best.aiId)), ...ais.filter((x) => x.id === best.aiId)]
     const stepsLeft = Math.max(1, Math.min(4, limits.maxSteps - (run.stepsRun - run.base.steps)))
     const out = await this.askJSON(a, order, reviewerPrompt({
       goal: run.goal, context: a.context, result: cut(best.output, 60_000), stepsLeft, ais, guidance: guidanceBlock(run),
@@ -497,7 +597,8 @@ export class Engine {
       throw new LimitReached(a.limit)
     }
     run.cycle++
-    const next = parseSteps(out.json.etapas, ais, run.cycle, stepsLeft)
+    const proposed = parseSteps(out.json.etapas, ais, run.cycle, stepsLeft)
+    const next = conv.participants && conv.participants.length > 1 ? this.assignImages(proposed, ais) : this.assignImages(spare(proposed, ais), ais)
     if (!next.length) {
       if (!issues.length) return false
       next.push({
@@ -580,7 +681,7 @@ export class Engine {
     const done = run.steps.filter((s) => s.status === 'done')
     const byId = new Map(run.steps.map((s) => [s.id, s]))
     const kept = edited.filter((s) => byId.has(s.id) && byId.get(s.id)!.status !== 'done' && this.ai(s.aiId))
-      .map((s) => ({ ...byId.get(s.id)!, aiId: s.aiId, instruction: s.instruction, title: s.title }))
+      .map((s) => ({ ...byId.get(s.id)!, ...(byId.get(s.id)!.aiId !== s.aiId ? { why: 'Escolha sua.' } : {}), aiId: s.aiId, instruction: s.instruction, title: s.title }))
     if (!done.length && !kept.length) { run.status = 'stopped'; run.reason = 'Plano descartado.'; this.deps.changed(conv); return }
     // Quem dependia de uma etapa removida herda as dependências dela.
     const present = new Set([...done, ...kept].map((s) => s.id))

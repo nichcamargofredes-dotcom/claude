@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url'
 import type { AIConfig, AIDraft, AppState, Conversation, NexusApi, NexusEvents, Project, Result } from '@shared/types'
 import { INVOKE_CHANNELS } from '@shared/types'
 import { CATALOG, catalogOf } from '@shared/catalog'
-import { callAI, listModels, testAI } from './ai'
+import { callAI, drawAI, listModels, testAI } from './ai'
 import { importAttachment, loadAttachment, readText } from './attachments'
 import { Engine, uid } from './engine/engine'
+import { Meter, type MeterData } from './meter'
+import { readJSON } from './fsx'
 import { Secrets } from './secrets'
 import { Store } from './store'
 import type { IndexClient } from './vault/indexer-client'
@@ -20,6 +22,7 @@ if (!app.requestSingleInstanceLock()) app.quit()
 
 let win: BrowserWindow | null = null
 let store: Store
+let meter = new Meter()
 const secrets = new Secrets()
 
 const emit = <K extends keyof NexusEvents>(ch: K, data: NexusEvents[K]) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data) }
@@ -65,6 +68,14 @@ const engine = new Engine({
   settings: () => store.settings,
   project: (id) => store.project(id),
   call: (ai, req, onDelta, signal) => callAI(ai, secrets.get(ai.id), req, onDelta, signal),
+  draw: (ai, prompt, signal) => drawAI(ai, secrets.get(ai.id), prompt, signal),
+  get meter() { return meter },
+  async saveImage(c, name, data) {
+    const id = uid()
+    await store.putBlob(id, data)
+    const saved = await vault.saveImage(c, name, data).catch(() => null)
+    return { id, name: `${name.slice(0, 60)}.png`, ...(saved ?? {}) }
+  },
   recall: (q, c) => vault.recall(q, c),
   userInstructions: () => vault.instructions(),
   projectContext,
@@ -109,7 +120,8 @@ async function projectContext(p: Project): Promise<string> {
 const settingsView = (): AppState['settings'] => ({
   ...store.settings, ais: store.settings.ais.map((a) => ({ ...a, hasKey: !!secrets.get(a.id), needsKey: catalogOf(a.catalogId).needsKey }))
 })
-const settingsChanged = () => { store.saveSettings(); emit('state', { settings: settingsView() }) }
+const usageView = () => Object.fromEntries(store.settings.ais.map((a) => [a.id, meter.usage(a)]))
+const settingsChanged = () => { store.saveSettings(); emit('state', { settings: settingsView(), usage: usageView() }) }
 
 async function syncFromVault() {
   const s = store.settings
@@ -139,7 +151,8 @@ function cleanConfig(c: AIConfig): AIConfig {
   if (!c.model?.trim()) throw new Error('Escolha um modelo.')
   return {
     id: c.id, catalogId: entry.id, name: c.name.trim().slice(0, 40) || entry.name, model: c.model.trim(), enabled: !!c.enabled, hue: Number(c.hue) || 0,
-    web: !!c.web && entry.web, strengths: c.strengths.slice(0, 300), priceIn: price(c.priceIn), priceOut: price(c.priceOut), ...(baseURL ? { baseURL } : {})
+    web: !!c.web && entry.web, strengths: c.strengths.slice(0, 300), use: ['livre', 'poupar'].includes(c.use) ? c.use : 'normal',
+    dailyTokens: price(c.dailyTokens) || null, dailyImages: price(c.dailyImages), imageModel: entry.images ? String(c.imageModel ?? '').trim() : '', priceIn: price(c.priceIn), priceOut: price(c.priceOut), ...(baseURL ? { baseURL } : {})
   }
 }
 
@@ -151,7 +164,7 @@ const api: Handlers = {
   async getState() {
     return {
       version: app.getVersion(), settings: settingsView(), catalog: CATALOG, conversations: store.summaries, projects: store.projects,
-      vault: vault.status, secureStorage: Secrets.secure
+      vault: vault.status, secureStorage: Secrets.secure, usage: usageView()
     }
   },
   async finishOnboarding() { store.settings.onboarded = true; settingsChanged() },
@@ -250,7 +263,7 @@ const api: Handlers = {
     if (store.settings.coordinatorId === id) store.settings.coordinatorId = null
     settingsChanged()
   },
-  async testAI(d) { return testAI(cleanConfig(d.config), draftKey(d)) },
+  async testAI(d) { const r = await testAI(cleanConfig(d.config), draftKey(d)); meter.unblock(d.config.id); return r },
   async listModels(d) { return listModels(cleanConfig({ ...d.config, model: d.config.model || '-' }), draftKey(d)) },
 
   async detectVaults() {
@@ -300,6 +313,7 @@ const api: Handlers = {
     if (/\.md$/i.test(abs)) await shell.openExternal(`obsidian://open?path=${encodeURIComponent(abs)}`).catch(() => shell.showItemInFolder(abs))
     else shell.showItemInFolder(abs)
   },
+  async getImage(id) { return fs.readFile(store.blob(id)).then((b) => `data:image/png;base64,${b.toString('base64')}`, () => null) },
   async remember(id, text) {
     if (!vault.connected) throw new Error('Conecte um Vault para usar a memória.')
     vault.remember(await need(id), [text.trim().slice(0, 2000)], true)
@@ -412,6 +426,11 @@ void app.whenReady().then(async () => {
   store = new Store(path.join(dir, 'dados'))
   await store.load()
   await secrets.load(path.join(dir, 'dados'))
+  let usageTimer: NodeJS.Timeout | null = null
+  const tell = () => { usageTimer = null; emit('state', { usage: usageView() }) }
+  meter = new Meter(await readJSON<MeterData | undefined>(store.usageFile(), undefined), (d) => { store.saveUsage(d); usageTimer ??= setTimeout(tell, 250) })
+  // Bloqueios vencem e o dia vira sem que nenhuma chamada aconteça.
+  setInterval(tell, 60_000)
   createWindow()
   await vault.open().then(syncFromVault).catch((e) => console.error('Vault', e))
 })

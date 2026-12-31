@@ -2,7 +2,7 @@ import type { AdapterKind, AIConfig } from '@shared/types'
 import { catalogOf } from '@shared/catalog'
 import { anthropicAdapter } from './anthropic'
 import { compatAdapter, openaiAdapter } from './openai'
-import { type Adapter, type ChatRequest, type ChatResult, AIError } from './types'
+import { type Drawing, type Adapter, type ChatRequest, type ChatResult, AIError } from './types'
 
 const ADAPTERS: Record<AdapterKind, Adapter> = {
   openai: openaiAdapter, anthropic: anthropicAdapter, compat: compatAdapter
@@ -25,6 +25,12 @@ export async function callAI(
 ): Promise<ChatResult> {
   const { adapter, conn } = resolve(ai, key)
   return adapter.stream(conn, req, onDelta, signal)
+}
+
+export async function drawAI(ai: AIConfig, key: string | null, prompt: string, signal: AbortSignal): Promise<Drawing> {
+  const { adapter, conn } = resolve(ai, key)
+  if (!adapter.draw || !ai.imageModel) throw new AIError(`${ai.name} não gera imagens.`)
+  return adapter.draw({ ...conn, model: ai.imageModel }, prompt, signal)
 }
 
 export const listModels = async (ai: AIConfig, key: string | null): Promise<string[]> => {

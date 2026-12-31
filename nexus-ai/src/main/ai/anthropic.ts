@@ -81,7 +81,7 @@ export const anthropicAdapter: Adapter = {
       }
     } catch (e) {
       if (signal.aborted || e instanceof AIError) throw e
-      if (e instanceof Anthropic.APIError) throw describeStatus(e.status, e.message)
+      if (e instanceof Anthropic.APIError) throw describeStatus(e.status, e.message, e.headers)
       throw describeStatus(undefined, String((e as Error).message ?? e))
     }
   },
@@ -92,7 +92,7 @@ export const anthropicAdapter: Adapter = {
       for await (const m of client(c).models.list({ limit: 100 })) ids.push(m.id)
       return ids
     } catch (e) {
-      if (e instanceof Anthropic.APIError) throw describeStatus(e.status, e.message)
+      if (e instanceof Anthropic.APIError) throw describeStatus(e.status, e.message, e.headers)
       throw e
     }
   }

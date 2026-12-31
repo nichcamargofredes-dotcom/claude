@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Check, Loader, Plus } from 'lucide-react'
-import { HUES } from '@shared/catalog'
+import { HUES, aiDefaults } from '@shared/catalog'
 import type { AIConfig, AIView, CatalogEntry } from '@shared/types'
 import { nexus } from '../api'
 import { attempt, tint, useUI } from '../state'
+import { usageText } from './Stage'
 import { Dot, Field, Toggle } from './ui'
 
 const strip = ({ hasKey: _h, needsKey: _n, ...c }: AIView): AIConfig => c
@@ -13,7 +14,7 @@ function draftFor(e: CatalogEntry, existing: AIView[]): AIConfig {
   const same = existing.filter((a) => a.catalogId === e.id).length
   return {
     id: crypto.randomUUID().replace(/-/g, '').slice(0, 12), catalogId: e.id, name: e.name + (same ? ` ${same + 1}` : ''), model: m?.id ?? '', enabled: true,
-    hue: HUES[existing.length % HUES.length], web: e.web, strengths: e.strengths, priceIn: m?.priceIn ?? (e.id === 'ollama' ? 0 : null), priceOut: m?.priceOut ?? (e.id === 'ollama' ? 0 : null)
+    hue: !same && e.hue !== undefined ? e.hue : HUES[existing.length % HUES.length], ...aiDefaults(e), web: e.web, strengths: e.strengths, priceIn: m?.priceIn ?? (e.id === 'ollama' ? 0 : null), priceOut: m?.priceOut ?? (e.id === 'ollama' ? 0 : null)
   }
 }
 
@@ -60,7 +61,16 @@ export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; 
     <Field label="Modelo" hint={models.length ? `${models.length} modelos disponíveis na sua conta` : ready ? undefined : 'A lista completa aparece depois de informar a chave.'}>
       <input list="modelos" value={c.model} onChange={(e) => setModel(e.target.value)} required spellCheck={false} placeholder="Escolha ou digite" />
       <datalist id="modelos">{options.map((m) => <option key={m} value={m} />)}</datalist></Field>
+    <details className="more" open={!!initial || !entry.models.length}><summary>Uso, limites e preços</summary>
     <Field label="Pontos fortes" hint="O NEXUS usa isto para decidir quem faz cada etapa."><input value={c.strengths} onChange={(e) => patch({ strengths: e.target.value })} /></Field>
+    <Field label="Quanto usar"><select value={c.use} onChange={(e) => patch({ use: e.target.value as AIConfig['use'] })}>
+      <option value="livre">À vontade: escrita, conversas e rascunhos vão para ela</option><option value="normal">Normal: só os pontos fortes decidem</option><option value="poupar">Poupar: só quando for bem melhor na tarefa</option></select></Field>
+    <Field label="Limite de tokens por dia" hint="Vazio: sem limite. Perto do limite ela passa a ser poupada; ao atingir, as outras IAs assumem.">
+      <input inputMode="numeric" defaultValue={c.dailyTokens ?? ''} onChange={(e) => patch({ dailyTokens: num(e.target.value.replace(/\D/g, '')) })} placeholder="Exemplo: 200000" /></Field>
+    {entry.images && <div className="pair">
+      <Field label="Modelo de imagem" hint="Vazio: não gera imagens."><input list="modelos-imagem" value={c.imageModel} onChange={(e) => patch({ imageModel: e.target.value })} spellCheck={false} /><datalist id="modelos-imagem">{entry.images.map((m) => <option key={m} value={m} />)}</datalist></Field>
+      <Field label="Imagens por dia" hint="Vazio: sem limite."><input inputMode="numeric" defaultValue={c.dailyImages ?? ''} onChange={(e) => patch({ dailyImages: num(e.target.value.replace(/\D/g, '')) })} /></Field>
+    </div>}
     <div className="pair">
       <Field label="Preço de entrada"><input inputMode="decimal" defaultValue={c.priceIn ?? ''} key={`i${c.model}`} onChange={(e) => patch({ priceIn: num(e.target.value) })} placeholder="US$ por milhão" /></Field>
       <Field label="Preço de saída"><input inputMode="decimal" defaultValue={c.priceOut ?? ''} key={`o${c.model}`} onChange={(e) => patch({ priceOut: num(e.target.value) })} placeholder="US$ por milhão" /></Field>
@@ -68,6 +78,7 @@ export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; 
     <small className={c.priceIn === null || c.priceOut === null ? 'warn' : ''}>{c.priceIn === null || c.priceOut === null
       ? 'Sem os preços, o limite de orçamento não vale para esta IA. Os limites de etapas e de tempo continuam valendo.'
       : 'Em US$ por milhão de tokens. Usado para calcular gastos e respeitar o orçamento; confira na página do provedor.'}</small>
+    </details>
     {entry.web && <Toggle on={c.web} onChange={(web) => patch({ web })} label="Pesquisar na web" hint="Usa a pesquisa oficial do provedor, cobrada à parte." />}
     {!more && entry.id !== 'custom' && !c.baseURL && <button type="button" className="text" onClick={() => setMore(true)}>Usar outro endereço de API</button>}
     {test.text && <p className={`result ${test.state}`} role="status">{test.text}</p>}
@@ -80,13 +91,13 @@ export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; 
 }
 
 export function AIsPane({ edit, setEdit }: { edit?: string; setEdit(id?: string): void }) {
-  const { settings } = useUI((s) => s.app!)
+  const { settings, usage } = useUI((s) => s.app!)
   const [removing, setRemoving] = useState<string | null>(null)
   if (edit) return <AIForm key={edit} initial={settings.ais.find((a) => a.id === edit) ?? null} onDone={() => setEdit()} onCancel={() => setEdit()} />
   return <>
     {settings.ais.map((a) => <div className="airow" key={a.id} style={{ '--c': tint(a) } as React.CSSProperties}>
       <Dot ai={a} on={a.enabled} />
-      <div><b>{a.name}</b><small>{a.model}{a.needsKey && !a.hasKey && ' · falta a chave'}</small></div>
+      <div><b>{a.name}</b><small>{a.model}{a.use === 'livre' ? ' · uso à vontade' : a.use === 'poupar' ? ' · poupar' : ''}{a.needsKey && !a.hasKey && ' · falta a chave'}{usage[a.id] && ` · ${usageText(a, usage[a.id])}`}</small></div>
       {removing === a.id
         ? <><button className="quiet" onClick={() => setRemoving(null)}>Manter</button><button className="quiet bad" onClick={() => void attempt(() => nexus.removeAI(a.id))}>Remover {a.name}</button></>
         : <><button className="quiet" onClick={() => setEdit(a.id)}>Editar</button><button className="quiet" onClick={() => setRemoving(a.id)}>Remover</button>

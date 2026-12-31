@@ -51,7 +51,7 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
     await p.getByLabel('Chave de API').fill('sk-segredo-123')
     await p.getByRole('button', { name: 'Usar outro endereço de API' }).click()
     await p.getByLabel('Endereço da API').fill(api.url + suffix)
-    await expect(p.getByLabel('Modelo')).toHaveValue(model)
+    await expect(p.locator('input[list=modelos]')).toHaveValue(model)
     await p.getByRole('button', { name: 'Testar conexão' }).click()
     await expect(p.getByText(/^Funcionando/)).toBeVisible()
     await shot(p, `3-${name}`)
@@ -68,12 +68,14 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   await input.fill('Oi, tudo bem?'); await input.press('Enter')
   await expect(p.getByText('Olá! Como posso ajudar?')).toBeVisible()
   expect(api.seen.length - before).toBe(1)
+  expect(api.seen.at(-1)!.provider).toBe('openai')
 
   // Modo manual: plano, troca de IA, execução
   await p.getByRole('button', { name: 'Nova conversa' }).click()
   await input.fill('Crie uma estratégia para a minha loja'); await input.press('Enter')
   await expect(p.getByText('Plano pronto')).toBeVisible()
-  await p.getByRole('button', { name: 'Analisar concorrentes', exact: true }).click()
+  await p.getByRole('button', { name: /^Analisar concorrentes/ }).click()
+  await expect(p.getByLabel('IA da etapa Escrever a estratégia').locator('option:checked')).toHaveText('ChatGPT') // escrita poupa o Claude
   await shot(p, '5-plano')
   await p.getByRole('button', { name: 'Executar plano' }).click()
   await expect(p.getByText('Foco em peças básicas')).toBeVisible()
@@ -100,7 +102,7 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   await p.getByRole('button', { name: 'Pausar' }).click()
   await expect(p.getByText('Pausado')).toBeVisible()
   await input.fill('Considere um tom jovem'); await input.press('Enter')
-  await expect(p.getByText('Considere um tom jovem')).toBeVisible()
+  await expect(p.getByText('Você orientou: Considere um tom jovem')).toBeVisible()
   await p.getByRole('button', { name: 'Retomar' }).click()
   await expect(p.getByText('Orçamento de R$ 20 mil.')).toBeVisible({ timeout: 20_000 })
   await expect(p.getByText('Concluído')).toBeVisible()
@@ -108,6 +110,12 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   await p.getByRole('button', { name: /Concluído/ }).click()
   await shot(p, '8-automatico-fim')
   expect(api.seen.some((s) => s.prompt.includes('Considere um tom jovem'))).toBe(true)
+
+  // Imagem: gerada, mostrada na conversa e guardada no Vault
+  await p.getByRole('button', { name: 'Nova conversa' }).click()
+  await input.fill('Crie uma imagem de uma vitrine azul'); await input.press('Enter')
+  await expect(p.locator('.pics img')).toBeVisible()
+  expect(api.seen.at(-1)!.body.model).toBe('gpt-image-2.6-flare')
 
   // Interromper
   await p.getByRole('button', { name: 'Nova conversa' }).click()
@@ -149,6 +157,13 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   expect(sys).toContain('INSTRUCAO_DO_PROJETO'); expect(sys).toContain('camiseta;90')
   await p.getByRole('button', { name: 'Configurações' }).click()
   await shot(p, '10-config-ias')
+  await expect(p.getByText(/1 de 10 imagens/)).toBeVisible()
+  await p.locator('.airow', { hasText: 'Claude' }).getByRole('button', { name: 'Editar' }).click()
+  await p.getByLabel('Limite de tokens por dia').fill('1500')
+  await p.getByLabel('Quanto usar').scrollIntoViewIfNeeded()
+  await shot(p, '10b-limites')
+  await p.getByRole('button', { name: 'Salvar', exact: true }).click()
+  await expect(p.getByText(/de 2 mil tokens hoje|limite de hoje atingido/).first()).toBeVisible()
   await p.getByRole('tab', { name: 'Obsidian' }).click()
   await expect(p.getByText(/notas disponíveis/)).toBeVisible()
   await shot(p, '11-config-obsidian')
@@ -161,10 +176,11 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   const root = path.join(vault, 'NEXUS AI')
   const files = (await fs.readdir(root, { recursive: true })).map((f) => f.split(path.sep).join('/'))
   const find = (re: RegExp) => files.filter((f) => re.test(f))
-  expect(find(/^Conversas\/.+\.md$/)).toHaveLength(6) // a nota da conversa excluída fica, pois a exclusão dela não foi autorizada
+  expect(find(/^Conversas\/.+\.md$/)).toHaveLength(7) // a nota da conversa excluída fica, pois a exclusão dela não foi autorizada
   expect(find(/^Tarefas\/.+\.md$/).length).toBe(4)
   expect(find(/^Pesquisas\/.+\.md$/).length).toBeGreaterThan(0)
   expect(find(/^Resultados\/Plano da loja\.md$/)).toHaveLength(1)
+  expect(find(/^Resultados\/.*vitrine azul\.png$/)).toHaveLength(1)
   expect(find(/^Projetos\/Loja de roupas\/(Loja de roupas\.md|Arquivos\/tabela\.csv|Conversas\/.+\.md)$/)).toHaveLength(3)
   expect(find(/\.tmp$/)).toHaveLength(0)
   for (const f of find(/^Tarefas\//)) expect(await fs.readFile(path.join(root, f), 'utf8')).not.toContain('<memoria>')

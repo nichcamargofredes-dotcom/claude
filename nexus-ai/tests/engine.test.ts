@@ -3,6 +3,8 @@ import type { Conversation, Message, Run, Settings } from '@shared/types'
 import type { ChatRequest } from '../src/main/ai/types'
 import { Engine } from '../src/main/engine/engine'
 import { ensureSingleFinal, extractJSON, extractOutput, parseSteps } from '../src/main/engine/parse'
+import { Meter } from '../src/main/meter'
+import { AIError, describeStatus } from '../src/main/ai/types'
 import { ai, conv, settings } from './helpers'
 
 type Handler = (id: string, prompt: string, signal: AbortSignal) => Promise<string> | string
@@ -11,10 +13,13 @@ const isPlan = (p: string) => p.includes('"modo":"direto"')
 const isReview = (p: string) => p.includes('"concluido":true|false')
 
 function rig(handler: Handler, s: Partial<Settings> = {}) {
+  const meter = new Meter()
   const st = settings({ ais: [ai('a'), ai('b', { hue: 1 })], approvePlan: false, ...s })
   const calls: { id: string; prompt: string; req: ChatRequest }[] = []
   let onEnd: (v: { run: Run; msg: Message; files: unknown[] }) => void = () => {}
   const e = new Engine({
+    meter, draw: async (x, prompt) => { calls.push({ id: x.id, prompt: `DESENHO ${prompt}`, req: null as never }); return { data: Buffer.from('png'), cost: 0.05, tokens: 1000 } },
+    saveImage: async (_c, name) => ({ id: 'img', name: `${name}.png`, path: `NEXUS AI/${name}.png` }),
     settings: () => st, project: () => null, recall: async () => ({ text: 'NOTA_RELEVANTE', refs: [{ path: 'x.md', title: 'x' }] }),
     userInstructions: async () => 'INSTRUCAO_FIXA', projectContext: async () => '', loadAttachment: async () => ({ type: 'text', text: 'ANEXO' }),
     changed: () => {}, delta: () => {}, finished: (_c, run, msg, files) => onEnd({ run, msg, files }),
@@ -29,7 +34,7 @@ function rig(handler: Handler, s: Partial<Settings> = {}) {
   })
   const ended = () => new Promise<{ run: Run; msg: Message; files: unknown[] }>((r) => { onEnd = r })
   const send = (c: Conversation, t: string) => { const p = ended(); e.send(c, t, []); return p }
-  return { e, st, calls, send, ended }
+  return { e, st, meter, calls, send, ended }
 }
 const step = (id: string, ia: string, depende: string[] = [], tipo = 'criacao') => ({ id, titulo: `T${id}`, instrucao: `FAZER_${id}`, ia, depende, tipo, web: false })
 const team = (...etapas: unknown[]) => 'Claro!\n```json\n' + JSON.stringify({ modo: 'equipe', titulo: 'Título', etapas }) + '\n```'
@@ -149,4 +154,48 @@ it('interpreta planos imperfeitos sem quebrar', () => {
   expect(ensureSingleFinal(parseSteps([step('1', 'ia1'), step('2', 'ia2')], ais, 1, 9), 'a', 1).at(-1)!.dependsOn).toHaveLength(2)
   expect(extractJSON('nada {x} {"a":"}{"} fim')).toEqual({ a: '}{' })
   expect(extractOutput('A\n````arquivo=p.md\n```js\n1\n```\n````\nB').files).toEqual([{ name: 'p.md', content: '```js\n1\n```\n' }])
+})
+
+it('limite diário: a IA perto do fim é poupada, no fim cede a vez, e sem ninguém avisa', async () => {
+  const r = rig(() => 'ok', { ais: [ai('a', { dailyTokens: 10_000 }), ai('b')] })
+  await r.send(conv(), 'Oi'); expect(r.calls.at(-1)!.id).toBe('a')
+  r.meter.add('a', 6_500)
+  await r.send(conv(), 'Oi'); expect(r.calls.at(-1)!.id).toBe('b')
+  r.meter.add('a', 5_000)
+  await r.send(conv({ participants: ['a', 'b'] }), 'Crie algo'); expect(r.calls.some((c) => c.id === 'a' && r.calls.indexOf(c) > 1)).toBe(false)
+  expect(() => r.e.send(conv({ participants: ['a'] }), 'Oi', [])).toThrow(/limite diário/)
+})
+
+it('sem saldo ou no limite do provedor, a IA fica de fora das próximas chamadas', async () => {
+  const r = rig((id) => { if (id === 'a') throw describeStatus(429, 'You exceeded your current quota'); return 'salvo' })
+  expect((await r.send(conv(), 'Oi')).msg.content).toBe('salvo')
+  expect(r.meter.usage(r.st.ais[0]).level).toBe('blocked')
+  await r.send(conv(), 'Oi'); expect(r.calls.map((c) => c.id)).toEqual(['a', 'b', 'b'])
+  expect((describeStatus(400, 'Your credit balance is too low') as AIError).waitMs).toBe(3_600_000)
+  expect(describeStatus(400, 'campo inválido').waitMs).toBe(0)
+})
+
+it('imagem: pedido direto gera uma, conta na cota e avisa quando acaba', async () => {
+  const r = rig(() => 'ok', { ais: [ai('a'), ai('b', { imageModel: 'img', dailyImages: 1 })] })
+  const { msg, run } = await r.send(conv(), 'Crie uma imagem de um gato azul')
+  expect(r.calls.map((c) => c.id)).toEqual(['b']); expect(r.calls[0].prompt).toContain('gato azul')
+  expect(msg.images).toHaveLength(1); expect(msg.content).toContain('![[NEXUS AI/'); expect(run.cost).toBeCloseTo(0.05)
+  expect(() => r.e.send(conv(), 'Crie uma imagem de um cachorro', [])).toThrow(/cota de imagens/)
+})
+
+it('imagem dentro de um plano vai para quem desenha; o excedente da cota vira descrição', async () => {
+  const r = rig((_i, p) => isPlan(p) ? team(step('e1', 'ia1', [], 'imagem'), step('e2', 'ia1', [], 'imagem'), step('e3', 'ia1', ['e1', 'e2'])) : 'TEXTO',
+    { ais: [ai('a'), ai('b', { imageModel: 'img', dailyImages: 1 })] })
+  const { run, msg } = await r.send(conv(), 'Crie uma campanha com duas artes e escreva os textos')
+  expect(run.steps.map((s) => [s.kind, s.aiId])).toEqual([['imagem', 'b'], ['criacao', 'a'], ['criacao', 'a']])
+  expect(msg.images).toHaveLength(1); expect(msg.content).toMatch(/^TEXTO/)
+})
+
+it('IA poupada recebe menos material e menos raciocínio fora do trabalho pesado', async () => {
+  const r = rig((_i, p) => isPlan(p) ? team(step('e1', 'ia1'), step('e2', 'ia2', ['e1'], 'pesquisa'), step('e3', 'ia2', ['e1'], 'codigo'), step('e4', 'ia1', ['e2', 'e3'])) : p.includes('FAZER_e1') ? 'x'.repeat(50_000) : 'ok',
+    { ais: [ai('a'), ai('b', { use: 'poupar' })] })
+  await r.send(conv(), 'Crie algo')
+  const [light, code] = ['e2', 'e3'].map((k) => r.calls.find((c) => c.prompt.includes(`FAZER_${k}`))!)
+  expect(light.prompt.length).toBeLessThan(25_000); expect(light.req.quick).toBe(true); expect(light.req.system).toContain('poupar')
+  expect(code.prompt.length).toBeGreaterThan(50_000); expect(code.req.quick).toBe(false)
 })

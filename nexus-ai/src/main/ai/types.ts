@@ -19,17 +19,22 @@ export interface ChatResult { text: string; usage: Usage; truncated: boolean }
 
 export interface Connection { apiKey: string; baseURL?: string; model: string; usageOption?: boolean }
 
+export interface Drawing { data: Buffer; cost: number; tokens: number }
+
 export interface Adapter {
+  draw?(c: Connection, prompt: string, signal: AbortSignal): Promise<Drawing>
   stream(c: Connection, req: ChatRequest, onDelta: (t: string) => void, signal: AbortSignal): Promise<ChatResult>
   models(c: Omit<Connection, 'model'>): Promise<string[]>
 }
 
 /** Erro já traduzido para quem usa o app. */
 export class AIError extends Error {
-  constructor(message: string, readonly status?: number) { super(message) }
+  constructor(message: string, readonly status?: number, /** Quanto esperar antes de usar esta IA de novo. */ readonly waitMs = 0) { super(message) }
 }
 
-export function describeStatus(status: number | undefined, raw: string): AIError {
+const NO_CREDIT = /insufficient_quota|exceeded your current quota|credit balance|billing/i
+
+export function describeStatus(status: number | undefined, raw: string, headers?: Headers): AIError {
   const detail = raw.length > 300 ? raw.slice(0, 300) + '…' : raw
   const known: Record<number, string> = {
     401: 'Chave de API recusada. Confira a chave desta IA nas configurações.',
@@ -39,6 +44,9 @@ export function describeStatus(status: number | undefined, raw: string): AIError
     429: 'Limite de uso ou saldo do provedor atingido. Tente de novo em instantes.'
   }
   if (status === undefined) return new AIError(`Sem conexão com o provedor. ${detail}`)
+  const retry = Number(headers?.get('retry-after')) || 0
+  const wait = status === 402 || NO_CREDIT.test(raw) ? 3_600_000 : status === 429 ? Math.min(3_600_000, Math.max(60_000, retry * 1000)) : 0
+  if (wait) return new AIError(`${known[status === 402 || NO_CREDIT.test(raw) ? 402 : 429]} (${detail})`, status, wait)
   if (known[status]) return new AIError(`${known[status]} (${detail})`, status)
   if (status >= 500) return new AIError(`O provedor está instável no momento (${status}).`, status)
   return new AIError(detail, status)

@@ -4,8 +4,9 @@ import type { Run, Step } from '@shared/types'
 import { nexus } from '../api'
 import { LIVE, attempt, tint, useUI } from '../state'
 import { Markdown } from './Markdown'
+import { Stage } from './Stage'
 
-const ROW = 46
+const ROW = 54
 const LANE = 18
 const LABEL: Record<Run['status'], string> = {
   planning: 'Planejando', awaiting: 'Plano pronto', running: 'Em andamento', paused: 'Pausado', reviewing: 'Avaliando o resultado',
@@ -50,11 +51,14 @@ export const RunCard = memo(function RunCard({ run, convId }: { run: Run; convId
       <button className="run-head" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
         {live && run.status !== 'paused' && <Loader className="spin" />}
         <b>{LABEL[run.status]}</b>
-        <span>{run.steps.length > 0 && !awaiting && `${doneCount} de ${run.steps.length} etapas`}{run.cycle > 1 && ` · revisão ${run.cycle - 1}`}</span>
+        <span>{run.steps.length > 0 && !awaiting && !live && `${doneCount} de ${run.steps.length} etapas`}{run.cycle > 1 && ` · revisão ${run.cycle - 1}`}</span>
         <span className="spend">{run.calls > 0 && money(run)}</span>
         <ChevronDown className="chev" />
       </button>
 
+      {!folded && live && <><Stage run={run} />
+        {run.steps.length > 0 && <div className="tally">{([['fila', 'na fila', ['pending']], ['ativo', run.status === 'paused' ? 'terminando' : 'trabalhando', ['running']], ['feito', 'entregues', ['done']]] as const).map(([k, label, st]) =>
+          <span key={k} className={k}><b>{run.steps.filter((s) => (st as readonly string[]).includes(s.status)).length}</b>{label}</span>)}</div>}</>}
       {!folded && steps.length > 0 && <>
         <div className="steps" style={{ paddingLeft: width + 8 }}>
           <svg width={width} height={rows.length * ROW} aria-hidden>
@@ -73,12 +77,11 @@ export const RunCard = memo(function RunCard({ run, convId }: { run: Run; convId
           {rows.map((s) => (
             <div key={s.id} className={`step ${s.status} ${focus?.id === s.id ? 'focus' : ''}`} style={{ height: ROW }}>
               <button onClick={() => setPicked(picked === s.id ? null : s.id)} title={s.instruction}>
-                <span className="t">{s.title}</span>
-                {(!awaiting || s.status === 'done') && <span className="who" style={{ color: tint(ai(s.aiId)) }}>{ai(s.aiId)?.name ?? 'IA removida'}</span>}
-                {s.status === 'done' && <Check />}{s.status === 'error' && <AlertCircle />}{s.status === 'skipped' && <Minus />}
+                <span className="t">{s.title}<small>{(!awaiting || s.status === 'done') && <b style={{ color: tint(ai(s.aiId)) }}>{ai(s.aiId)?.name ?? 'IA removida'}</b>}{s.why}</small></span>
+                {s.status === 'running' && <Loader className="spin" />}{s.status === 'done' && <Check />}{s.status === 'error' && <AlertCircle />}{s.status === 'skipped' && <Minus />}
               </button>
               {awaiting && s.status !== 'done' && <>
-                <select aria-label={`IA da etapa ${s.title}`} value={s.aiId} onChange={(e) => edit(s.id, { aiId: e.target.value })}>
+                <select aria-label={`IA da etapa ${s.title}`} value={s.aiId} onChange={(e) => edit(s.id, { aiId: e.target.value, why: 'Escolha sua.' })}>
                   {ais.filter((a) => a.enabled || a.id === s.aiId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </select>
                 <button className="icon small" aria-label={`Remover a etapa ${s.title}`} onClick={() => setDraft(steps.filter((x) => x.id !== s.id))}><Trash2 /></button>

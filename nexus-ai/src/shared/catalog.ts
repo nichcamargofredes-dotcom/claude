@@ -1,4 +1,4 @@
-import type { CatalogEntry } from './types'
+import type { AIConfig, CatalogEntry } from './types'
 
 /**
  * Provedores conhecidos. Para acrescentar um que fale o protocolo da OpenAI,
@@ -8,7 +8,7 @@ import type { CatalogEntry } from './types'
 export const CATALOG: CatalogEntry[] = [
   {
     id: 'openai', name: 'ChatGPT', adapter: 'openai', needsKey: true, keyHint: 'sk-…', web: true,
-    strengths: 'pesquisa na web, organização de informações, revisão',
+    strengths: 'escrita, conversa, resumos, pesquisa na web, organização', use: 'livre', hue: 150, images: ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'],
     models: [
       { id: 'gpt-6.2-sol', priceIn: 2, priceOut: 10 },
       { id: 'gpt-6.2-astra', priceIn: 8, priceOut: 40 }
@@ -16,7 +16,7 @@ export const CATALOG: CatalogEntry[] = [
   },
   {
     id: 'anthropic', name: 'Claude', adapter: 'anthropic', needsKey: true, keyHint: 'sk-ant-…', web: true,
-    strengths: 'análise profunda, escrita, programação, correção',
+    strengths: 'programação, análise profunda, revisão, correção', use: 'poupar', hue: 18,
     models: [
       { id: 'claude-opus-5-6', priceIn: 4, priceOut: 20 },
       { id: 'claude-sonnet-5-6', priceIn: 2, priceOut: 10 },
@@ -58,5 +58,9 @@ export const CATALOG: CatalogEntry[] = [
 export const catalogOf = (id: string): CatalogEntry =>
   CATALOG.find((c) => c.id === id) ?? CATALOG[CATALOG.length - 1]
 
-/** Matizes das IAs, na ordem em que são adicionadas. */
-export const HUES = [214, 32, 168, 282, 340, 95]
+/** Matizes para IAs sem cor própria no catálogo, na ordem em que são adicionadas. */
+export const HUES = [275, 205, 330, 48, 180, 95]
+
+/** Preferências iniciais de uso de cada provedor. */
+export const aiDefaults = (e: CatalogEntry): Pick<AIConfig, 'use' | 'dailyTokens' | 'dailyImages' | 'imageModel'> =>
+  ({ use: e.use ?? 'normal', dailyTokens: null, dailyImages: e.images ? 10 : null, imageModel: e.images?.[0] ?? '' })

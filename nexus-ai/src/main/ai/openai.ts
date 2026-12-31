@@ -6,15 +6,29 @@ const client = (c: { apiKey: string; baseURL?: string }, fallbackURL?: string) =
 
 const translate = (e: unknown, signal?: AbortSignal): unknown => {
   if (signal?.aborted || e instanceof AIError) return e
-  if (e instanceof OpenAI.APIError) return describeStatus(e.status, e.message)
+  if (e instanceof OpenAI.APIError) return describeStatus(e.status, `${e.message}${e.code ? ` [${e.code}]` : ''}`, e.headers)
   return describeStatus(undefined, String((e as Error).message ?? e))
 }
 
 /** Modelos de raciocínio que aceitam esforço baixo. */
 const LOW_EFFORT = (m: string) => /^(gpt-[5-9]|o\d)/.test(m) && !/chat|pro/.test(m)
 
+/** US$ por milhão de tokens nos modelos de imagem 2.6: texto de entrada e imagem de saída. */
+const IMAGE_PRICE = { in: 5, out: 30 }
+
 /** API oficial da OpenAI (Responses). */
 export const openaiAdapter: Adapter = {
+  async draw(c, prompt, signal) {
+    try {
+      const r = await client(c, 'https://api.openai.com/v1').images.generate(
+        { model: c.model, prompt: prompt.slice(0, 32_000), n: 1, size: 'auto', quality: 'medium', output_format: 'png' }, { signal })
+      const b64 = r.data?.[0]?.b64_json
+      if (!b64) throw new AIError('A OpenAI não devolveu a imagem.')
+      const u = r.usage
+      return { data: Buffer.from(b64, 'base64'), tokens: u?.total_tokens ?? 0, cost: ((u?.input_tokens ?? 0) * IMAGE_PRICE.in + (u?.output_tokens ?? 0) * IMAGE_PRICE.out) / 1e6 }
+    } catch (e) { throw translate(e, signal) }
+  },
+
   async stream(c, req, onDelta, signal) {
     const input = req.turns.map((t: ChatTurn): OpenAI.Responses.EasyInputMessage => ({
       role: t.role,

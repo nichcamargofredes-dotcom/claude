@@ -49,6 +49,14 @@ NEXUS AI/
 - Durante a execução você pode pausar, orientar, assumir o controle ou interromper, e continuar depois.
 - **Limites** de orçamento, etapas, rodadas, tempo e paralelismo. O custo máximo de cada chamada é reservado antes de ela começar. O orçamento depende dos preços informados em cada IA e de uma estimativa de tokens; pesquisas na web podem variar. Defina também um limite de gastos na conta de cada provedor.
 
+## Quem faz o quê, e quanto gasta
+
+- **Escolha automática.** O NEXUS compara o assunto com os pontos fortes de cada IA. Em cada etapa ele mostra a IA escolhida e, quando há, o motivo.
+- **Quanto usar.** *À vontade* recebe escrita, conversas e rascunhos (padrão do ChatGPT). *Poupar* só entra quando é bem melhor na tarefa (padrão do Claude): recebe menos histórico e material, pensa menos fora de programação e análise e responde de forma breve. Se você escolher as IAs da conversa, a divisão entre elas é respeitada.
+- **Limite de tokens por dia**, por IA. Abaixo de 20% ela passa a ser poupada; ao atingir, as outras assumem. A última chamada pode passar um pouco do limite. O app conta só o que ele mesmo usou.
+- **Limite ou falta de saldo no provedor.** A IA fica de fora por um tempo (o que o provedor indicar, ou uma hora sem saldo) e outra assume. Testar a conexão libera antes.
+- **Imagens.** "Crie uma imagem de…" usa a API de imagens da OpenAI, com cota diária (10 por padrão) e reserva de US$ 0,25 do orçamento por imagem. O arquivo vai para `Resultados/` e aparece na nota da conversa.
+
 ## Acrescentar provedores
 
 Gemini, DeepSeek, Mistral, Grok, OpenRouter, Ollama e qualquer API compatível com a da OpenAI já estão na lista. Um novo provedor compatível é uma entrada em `src/shared/catalog.ts`. Um protocolo diferente é um adaptador em `src/main/ai/`.

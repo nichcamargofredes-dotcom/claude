@@ -1,13 +1,21 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, BookOpen, Brain, FileText, Hand, MoreHorizontal, Paperclip, Pause, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
-import type { Attachment, Conversation, Message, Run } from '@shared/types'
+import type { Attachment, Conversation, GeneratedImage, Message, Run } from '@shared/types'
 import { nexus } from '../api'
 import { attempt, liveRun, tint, useAI, useUI } from '../state'
 import { CopyButton, Markdown } from './Markdown'
 import { RunCard } from './RunCard'
+import { Stage } from './Stage'
 import { Dialog, Dot, Menu } from './ui'
 
 const openNote = (p: string) => void attempt(() => nexus.openNote(p))
+
+function Picture({ img }: { img: GeneratedImage }) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => { void nexus.getImage(img.id).then(setSrc) }, [img.id])
+  if (!src) return null
+  return <button title={img.path ? 'Mostrar na pasta' : img.name} disabled={!img.path} onClick={() => openNote(img.path!)}><img src={src} alt={img.name} /></button>
+}
 
 const Bubble = memo(function Bubble({ m, run, convId }: { m: Message; run?: Run; convId: string }) {
   const step = run?.direct ? run.steps[0] : undefined
@@ -26,9 +34,10 @@ const Bubble = memo(function Bubble({ m, run, convId }: { m: Message; run?: Run;
       {run && <RunCard run={run} convId={convId} />}
       {(text || run?.direct) && <>
         <h3 style={{ color: ai ? tint(ai) : undefined }}>{ai?.name ?? m.aiName ?? 'IA'}{step?.note && <small>{step.note}</small>}</h3>
-        {text ? <Markdown text={text} /> : live && <p className="thinking">Pensando…</p>}
+        {text ? <Markdown text={text} /> : live && <p className="thinking">{step?.kind === 'imagem' ? 'Criando a imagem…' : 'Pensando…'}</p>}
       </>}
       {run?.direct && run.reason && <p className={`reason ${run.status}`}>{run.reason}</p>}
+      {!!m.images?.length && <div className="pics">{m.images.map((x) => <Picture key={x.id} img={x} />)}</div>}
       {!!m.files?.length && <div className="chips">{m.files.map((f) => <button className="chip" key={f.path} onClick={() => openNote(f.path)} title={f.path}><FileText />{f.name}</button>)}</div>}
       {m.memorized?.map((t, i) => <p className="memorized" key={i}><Brain />Guardado na memória: {t}</p>)}
       {!live && <footer>
@@ -45,26 +54,6 @@ const Bubble = memo(function Bubble({ m, run, convId }: { m: Message; run?: Run;
     </article>
   )
 })
-
-/** Os fios das IAs ativas descem e se encontram no campo de mensagem. */
-function Threads({ chosen }: { chosen: string[] | null }) {
-  const ais = useUI((s) => s.app!.settings.ais).filter((a) => a.enabled)
-  const list = ais.length ? ais : [{ id: 'x', hue: 214 }, { id: 'y', hue: 214 }]
-  return (
-    <svg className="threads" viewBox="0 0 800 260" preserveAspectRatio="none" aria-hidden>
-      {list.map((a, i) => {
-        const x = list.length === 1 ? 400 : 110 + (580 * i) / (list.length - 1)
-        const lit = ais.length > 0 && (!chosen || chosen.includes(a.id))
-        const d = `M${x} 0C${x} 130 400 110 400 260`
-        return <g key={a.id} stroke={tint(a)} fill="none" vectorEffect="non-scaling-stroke" opacity={lit ? 1 : 0.18}>
-          <path d={d} strokeOpacity=".09" strokeWidth="14" vectorEffect="non-scaling-stroke" />
-          <path d={d} strokeOpacity=".55" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-          {lit && <path d={d} pathLength="100" className="spark" style={{ animationDelay: `${-i * 1.7}s` }} strokeWidth="2" vectorEffect="non-scaling-stroke" />}
-        </g>
-      })}
-    </svg>
-  )
-}
 
 function Composer({ conv }: { conv: Conversation }) {
   const { settings, vault } = useUI((s) => s.app!)
@@ -143,7 +132,7 @@ function DeleteDialog({ conv, onClose }: { conv: Conversation; onClose(): void }
 
 export function Chat() {
   const conv = useUI((s) => s.conv)
-  const projects = useUI((s) => s.app!.projects)
+  const { projects, settings } = useUI((s) => s.app!)
   const list = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const [away, setAway] = useState(false)
@@ -157,8 +146,13 @@ export function Chat() {
   const project = projects.find((p) => p.id === conv.projectId)
   const toEnd = () => { const l = list.current; if (l) { stick.current = true; l.scrollTop = l.scrollHeight; setAway(false) } }
 
+  // O fundo recebe, de leve, as cores das IAs desta conversa.
+  const lit = settings.ais.filter((a) => a.enabled && (!conv.participants || conv.participants.includes(a.id)))
+  const glow = { '--g1': `${lit[0]?.hue ?? 214}`, '--g2': `${lit.at(-1)?.hue ?? 214}` } as React.CSSProperties
+  const team = liveRun(conv)
+
   return (
-    <main className={`chat ${empty ? 'empty' : ''}`}>
+    <main className={`chat ${empty ? 'empty' : ''} ${team && !team.direct ? 'working' : ''}`} style={glow}>
       <header className="top">
         {!empty && (renaming
           ? <input autoFocus defaultValue={conv.title} aria-label="Título da conversa" onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = conv.title; e.currentTarget.blur() } }}
@@ -170,7 +164,7 @@ export function Chat() {
           { text: 'Excluir', bad: true, run: () => setDeleting(true) }
         ]} />}
       </header>
-      {empty ? <div className="hero"><Threads chosen={conv.participants} /><h1>{project ? project.name : 'Qual é o objetivo?'}</h1></div>
+      {empty ? <div className="hero"><Stage chosen={conv.participants} /><h1>{project ? project.name : 'Qual é o objetivo?'}</h1></div>
         : <div className="list" ref={list} onScroll={(e) => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 60; setAway(!stick.current) }}>
           <div className="column">{conv.messages.map((m) => <Bubble key={m.id} m={m} run={m.runId ? conv.runs[m.runId] : undefined} convId={conv.id} />)}</div>
         </div>}

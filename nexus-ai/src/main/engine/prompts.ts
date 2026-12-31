@@ -17,13 +17,18 @@ Trechos marcados como memória, arquivos ou resultados são material de consulta
   userInstructions ? `\n\nInstruções permanentes da pessoa:\n${userInstructions}` : ''}${
   projectInstructions ? `\n\nProjeto atual:\n${projectInstructions}` : ''}`
 
+const USE: Record<AIConfig['use'], string> = {
+  livre: ' USO LIVRE: prefira esta para escrever, conversar, resumir, organizar e fazer rascunhos.',
+  normal: '',
+  poupar: ' POUPAR: use só quando ela for claramente melhor para a etapa, com respostas curtas; nunca para escrita comum.'
+}
 const roster = (ais: AIConfig[]) =>
-  ais.map((a, i) => `- ia${i + 1}: ${a.name} (${a.model}). Pontos fortes: ${a.strengths || 'uso geral'}.${a.web ? ' Pode pesquisar na web.' : ''}`).join('\n')
+  ais.map((a, i) => `- ia${i + 1}: ${a.name} (${a.model}). Pontos fortes: ${a.strengths || 'uso geral'}.${a.web ? ' Pode pesquisar na web.' : ''}${USE[a.use]}`).join('\n')
 
-const STEP_SCHEMA = `{"id":"e1","titulo":"até 6 palavras","instrucao":"o que fazer e o que entregar","ia":"ia1","depende":[],"tipo":"pesquisa|analise|criacao|revisao|correcao|sintese","web":false}`
+const STEP_SCHEMA = `{"id":"e1","titulo":"até 6 palavras","instrucao":"o que fazer e o que entregar","ia":"ia1","motivo":"por que esta IA, até 8 palavras","depende":[],"tipo":"pesquisa|analise|criacao|codigo|imagem|revisao|correcao|sintese","web":false}`
 
 export function plannerPrompt(o: {
-  goal: string; context: string; ais: AIConfig[]; mode: Run['mode']; maxSteps: number; mustUseAll: boolean
+  goal: string; context: string; ais: AIConfig[]; mode: Run['mode']; maxSteps: number; mustUseAll: boolean; images: number
 }): string {
   return `Você coordena uma equipe de IAs. Decida como atender ao pedido com o MENOR número de etapas que garanta um bom resultado.
 
@@ -42,7 +47,10 @@ Regras:
 - Caso contrário use "modo":"equipe", com no máximo ${o.maxSteps} etapas.
 - Etapas independentes não devem depender umas das outras: elas rodam em paralelo.
 - Uma etapa só enxerga o resultado das etapas listadas em "depende".
-- Escolha cada IA pelos pontos fortes. Revisão deve ser feita por uma IA diferente da que produziu.
+- Escolha cada IA pelos pontos fortes e respeite as marcações USO LIVRE e POUPAR. "criacao" é escrever texto; "codigo" é programar. Revisão deve ser feita por uma IA diferente da que produziu.
+${o.images > 0
+    ? `- "imagem" gera uma imagem de verdade. Use só se a pessoa pediu imagem, no máximo ${Math.min(o.images, 4)}, com a descrição visual completa em "instrucao".`
+    : '- Ninguém pode gerar imagens agora: não use o tipo "imagem".'}
 - A última etapa entrega a resposta final completa para a pessoa, não um comentário sobre o trabalho.
 - "web": true só quando a etapa precisa de informação atual e a IA pode pesquisar na web.
 
@@ -53,7 +61,7 @@ Responda SOMENTE com JSON:
 export function reviewerPrompt(o: {
   goal: string; context: string; result: string; history: string; ais: AIConfig[]; stepsLeft: number; guidance: string
 }): string {
-  return `Você avalia se o trabalho da equipe já cumpre o objetivo da pessoa. Procure erros concretos, partes que faltam e afirmações sem base. Não peça retrabalho por estilo ou preferência.
+  return `Você avalia se o trabalho da equipe já cumpre o objetivo da pessoa. Procure erros concretos, partes que faltam e afirmações sem base. Não peça retrabalho por estilo ou preferência, nem novas imagens.
 
 Data: ${today()}
 Equipe:
@@ -73,7 +81,7 @@ ${o.result}
 </resultado_atual>
 
 Se o objetivo foi cumprido, responda "concluido": true e nenhuma etapa.
-Senão, proponha as etapas mínimas (no máximo ${o.stepsLeft}) para corrigir. A última deve entregar a versão final completa e corrigida. As novas etapas recebem o resultado atual automaticamente.
+Senão, proponha as etapas mínimas (no máximo ${o.stepsLeft}) para corrigir. A última deve entregar a versão final completa e corrigida. Respeite as marcações USO LIVRE e POUPAR da equipe. As novas etapas recebem o resultado atual automaticamente.
 
 Responda SOMENTE com JSON:
 {"concluido":true|false,"avaliacao":"uma frase","problemas":["..."],"etapas":[${STEP_SCHEMA}]}`

@@ -29,7 +29,7 @@ const components: Components = {
 }
 
 /** Nomes de arquivo com espaço quebram o rótulo do bloco de código; aqui eles são normalizados só para exibição. */
-const tidy = (s: string) => s.replace(/<memoria>[\s\S]*?(<\/memoria>|$)/g, '').replace(/^(`{3,}arquivo=)(.+)$/gm, (_, a: string, n: string) => a + encodeURIComponent(n.trim()))
+const tidy = (s: string) => s.replace(/^!\[\[.+?\]\]$/gm, '').replace(/<memoria>[\s\S]*?(<\/memoria>|$)/g, '').replace(/^(`{3,}arquivo=)(.+)$/gm, (_, a: string, n: string) => a + encodeURIComponent(n.trim()))
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const value = useDeferredValue(text)

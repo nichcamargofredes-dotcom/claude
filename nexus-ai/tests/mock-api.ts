@@ -4,6 +4,8 @@ import type { AddressInfo } from 'node:net'
 export interface Seen { provider: 'openai' | 'anthropic' | 'compat'; body: Record<string, any>; prompt: string; headers: Record<string, unknown> }
 export type Reply = (r: Seen) => string | { status: number; message: string }
 
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+
 /** Servidor local que fala os protocolos reais (SSE) da OpenAI e da Anthropic. */
 export async function mockAPI(reply: Reply, delay = 0): Promise<{ url: string; seen: Seen[]; close(): void; server: Server }> {
   const seen: Seen[] = []
@@ -16,6 +18,11 @@ export async function mockAPI(reply: Reply, delay = 0): Promise<{ url: string; s
       return res.end(JSON.stringify({ object: 'list', has_more: false, first_id: null, last_id: null, data: [{ id: 'gpt-6.2-sol', object: 'model', type: 'model' }, { id: 'claude-opus-5-6', object: 'model', type: 'model' }] }))
     }
     const body = JSON.parse(raw)
+    if (url.includes('/images/generations')) {
+      seen.push({ provider: 'openai', body, prompt: body.prompt, headers: req.headers })
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ created: 1, data: [{ b64_json: PNG }], usage: { input_tokens: 20, output_tokens: 1600, total_tokens: 1620, input_tokens_details: { image_tokens: 0, text_tokens: 20 } } }))
+    }
     const provider = url.includes('/messages') ? 'anthropic' : url.includes('/responses') ? 'openai' : 'compat'
     const list = provider === 'openai' ? body.input : body.messages
     const last = list[list.length - 1].content

@@ -1,6 +1,6 @@
 import type { AIConfig, Step, StepKind } from '@shared/types'
 
-const KINDS: StepKind[] = ['pesquisa', 'analise', 'criacao', 'revisao', 'correcao', 'sintese']
+const KINDS: StepKind[] = ['pesquisa', 'analise', 'criacao', 'codigo', 'imagem', 'revisao', 'correcao', 'sintese']
 
 /** Extrai o primeiro objeto JSON equilibrado de um texto. */
 export function extractJSON(text: string): Record<string, unknown> | null {
@@ -41,6 +41,7 @@ export function parseSteps(raw: unknown, ais: AIConfig[], cycle: number, max: nu
     steps.push({
       id, title: str(r.titulo) || instruction.slice(0, 50), instruction, aiId: ai.id,
       dependsOn: [...new Set(deps)], kind: KINDS.includes(r.tipo as StepKind) ? (r.tipo as StepKind) : 'criacao',
+      ...(str(r.motivo) ? { why: str(r.motivo).slice(0, 120) } : {}),
       web: r.web === true && ai.web, status: 'pending', output: '', cycle
     })
   }

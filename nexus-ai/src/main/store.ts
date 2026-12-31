@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { Conversation, ConversationSummary, Project, Settings } from '@shared/types'
+import { aiDefaults, catalogOf } from '@shared/catalog'
 import { Engine } from './engine/engine'
 import { readJSON, writeAtomic } from './fsx'
 
@@ -28,7 +29,7 @@ export class Store {
   async load() {
     const s = await readJSON<Partial<Settings>>(this.file('configuracoes.json'), {})
     this.settings = {
-      ...structuredClone(DEFAULTS), ...s, limits: { ...DEFAULTS.limits, ...s.limits },
+      ...structuredClone(DEFAULTS), ...s, ais: (s.ais ?? []).map((a) => ({ ...a, ...aiDefaults(catalogOf(a.catalogId)), ...a })), limits: { ...DEFAULTS.limits, ...s.limits },
       vault: { ...DEFAULTS.vault, ...s.vault, autosave: { ...DEFAULTS.vault.autosave, ...s.vault?.autosave } }
     }
     this.projects = await readJSON<Project[]>(this.file('projetos.json'), [])
@@ -58,6 +59,8 @@ export class Store {
     await this.writes
   }
 
+  usageFile() { return this.file('uso.json') }
+  saveUsage(d: unknown) { this.later('usage', () => writeAtomic(this.usageFile(), JSON.stringify(d))) }
   saveSettings() { this.later('settings', () => writeAtomic(this.file('configuracoes.json'), JSON.stringify(this.settings, null, 2))) }
   saveProjects() { this.later('projects', () => writeAtomic(this.file('projetos.json'), JSON.stringify(this.projects))) }
 

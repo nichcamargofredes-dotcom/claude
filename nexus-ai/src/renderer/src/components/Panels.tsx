@@ -18,7 +18,7 @@ function ExecPane() {
   return <>
     <Toggle label="Mostrar o plano antes de executar" hint="No modo manual, você ajusta as etapas e as IAs antes de começar." on={settings.approvePlan} onChange={(approvePlan) => save({ approvePlan })} />
     <Field label="IA que coordena" hint="Monta os planos e responde às mensagens simples."><select value={settings.coordinatorId ?? ''} onChange={(e) => save({ coordinatorId: e.target.value || null })}>
-      <option value="">Primeira da lista</option>{settings.ais.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
+      <option value="">Automática: a mais adequada</option>{settings.ais.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
     <h3>Limites</h3>
     {LIMITS.map(([k, label, hint]) => <Field key={`${k}${settings.limits[k]}`} label={label} hint={hint}><input inputMode="decimal" defaultValue={String(settings.limits[k]).replace('.', ',')}
       onBlur={(e) => { const n = Number(e.target.value.replace(',', '.')); if (Number.isFinite(n) && n > 0 && n !== settings.limits[k]) save({ limits: { ...settings.limits, [k]: n } }); else e.target.value = String(settings.limits[k]).replace('.', ',') }}
