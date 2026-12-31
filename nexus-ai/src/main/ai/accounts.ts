@@ -71,13 +71,16 @@ export function setupScript(kind: AccountKind, found: string | null): string {
   ].join('\r\n')
 }
 
+/** Herdar os módulos do PowerShell 7 quebra o do Windows (falta Get-FileHash); sem a variável, ele usa os próprios. */
+export const shellEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^PSModulePath$/i.test(k)))
+
 /** Abre uma janela à vista da pessoa com o instalador e o login oficiais. */
 export async function accountSetup(kind: AccountKind): Promise<void> {
   if (!win) throw new Error('A conexão pela conta funciona no NEXUS instalado no Windows.')
   const script = setupScript(kind, await locate(kind))
   const file = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'nexus-conta-')), 'entrar.ps1')
   await fs.writeFile(file, `\ufeff${script}`)
-  const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { detached: true, stdio: 'ignore', cwd: os.homedir() })
+  const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { detached: true, stdio: 'ignore', cwd: os.homedir(), env: shellEnv() })
   child.on('error', () => {})
   child.unref()
 }

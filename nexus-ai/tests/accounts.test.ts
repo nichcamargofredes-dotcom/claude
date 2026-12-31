@@ -1,13 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { AUTO_MODEL, SETUP, accountStatus, setupScript, testing } from '../src/main/ai/accounts'
+import { AUTO_MODEL, SETUP, accountStatus, setupScript, shellEnv, testing } from '../src/main/ai/accounts'
 import { callAI } from '../src/main/ai'
 import { ai } from './helpers'
 import { mockAPI } from './mock-api'
 
 /** Usa os programas oficiais de verdade, com chaves falsas e apontados para um servidor local. */
 const win = process.platform === 'win32'
-const ps = (c: string) => execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', c], { encoding: 'utf8', timeout: 280_000 })
+const ps = (c: string) => execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', c], { encoding: 'utf8', timeout: 280_000, env: shellEnv() })
 let api: Awaited<ReturnType<typeof mockAPI>>
 afterEach(() => { api?.close(); testing.env = {}; testing.codexArgs = [] })
 const sig = () => new AbortController().signal
