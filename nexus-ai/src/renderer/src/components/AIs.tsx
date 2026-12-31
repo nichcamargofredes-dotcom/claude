@@ -46,14 +46,15 @@ function Account({ kind, onStatus }: { kind: AccountKind; onStatus(logged: boole
   </div></div>
 }
 
-export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; onDone(): void; onCancel(): void }) {
+export function AIForm({ initial, preset, onDone, onCancel }: { initial: AIView | null; preset?: string; onDone(): void; onCancel(): void }) {
   const { catalog, settings, secureStorage } = useUI((s) => s.app!)
-  const [c, setC] = useState<AIConfig | null>(initial ? strip(initial) : null)
+  const [c, setC] = useState<AIConfig | null>(() => { const e = catalog.find((x) => x.id === preset); return initial ? strip(initial) : e ? draftFor(e, settings.ais) : null })
   const [key, setKey] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [test, setTest] = useState<{ state: 'idle' | 'busy' | 'ok' | 'bad'; text?: string }>({ state: 'idle' })
   const [more, setMore] = useState(false)
   const [logged, setLogged] = useState(false)
+  const [swap, setSwap] = useState(true)
   const entry = catalog.find((e) => e.id === c?.catalogId)
   const ready = !!c && !!entry && (!entry.account || logged) && (!entry.needsKey || !!key.trim() || !!initial?.hasKey) && (entry.id !== 'custom' || !!c.baseURL)
 
@@ -69,6 +70,12 @@ export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; 
     <div className="actions"><button className="quiet" onClick={onCancel}>Voltar</button></div>
   </>
 
+  // Com a conta conectada, a conexão por chave do mesmo serviço só gastaria crédito.
+  const paid = entry.account && c.enabled ? settings.ais.filter((a) => a.enabled && a.catalogId === entry.family) : []
+  const save = async () => {
+    await nexus.saveAI({ config: c, key })
+    if (swap) for (const a of paid) await nexus.saveAI({ config: { ...strip(a), enabled: false } })
+  }
   const patch = (p: Partial<AIConfig>) => { setC({ ...c, ...p }); setTest({ state: 'idle' }) }
   const setModel = (model: string) => {
     const known = entry.models.find((m) => m.id === model)
@@ -81,7 +88,7 @@ export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; 
     try { const r = await nexus.testAI({ config: c, key }); setTest({ state: 'ok', text: `Funcionando. Respondeu em ${(r.ms / 1000).toFixed(1).replace('.', ',')} s.` }) } catch (e) { setTest({ state: 'bad', text: (e as Error).message }) }
   }
 
-  return <form onSubmit={(e) => { e.preventDefault(); void attempt(() => nexus.saveAI({ config: c, key })).then((ok) => ok && onDone()) }}>
+  return <form onSubmit={(e) => { e.preventDefault(); void attempt(save).then((ok) => ok && onDone()) }}>
     <Field label="Nome"><input value={c.name} onChange={(e) => patch({ name: e.target.value })} required maxLength={40} /></Field>
     {entry.account ? <Account kind={entry.account} onStatus={setLogged} /> : <>
     {(entry.id === 'custom' || c.baseURL || more) && <Field label="Endereço da API" hint={entry.id === 'custom' ? 'Exemplo: https://api.provedor.com/v1' : `Deixe vazio para usar o endereço oficial.`}>
@@ -116,6 +123,7 @@ export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; 
       : 'Em US$ por milhão de tokens. Usado para calcular gastos e respeitar o orçamento; confira na página do provedor.'}</small></>}
     </details>
     {entry.web && <Toggle on={c.web} onChange={(web) => patch({ web })} label="Pesquisar na web" hint={entry.account ? 'Usa a pesquisa do próprio Claude, dentro do limite da sua conta.' : 'Usa a pesquisa oficial do provedor, cobrada à parte.'} />}
+    {!!paid.length && <Toggle on={swap} onChange={setSwap} label="Desligar a conexão por chave de API" hint={`${paid.map((a) => a.name).join(', ')}: usa crédito pago. Ela continua salva e pode ser religada.`} />}
     {!more && !entry.account && entry.id !== 'custom' && !c.baseURL && <button type="button" className="text" onClick={() => setMore(true)}>Usar outro endereço de API</button>}
     {test.text && <p className={`result ${test.state}`} role="status">{test.text}</p>}
     <div className="actions">
@@ -129,7 +137,7 @@ export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; 
 export function AIsPane({ edit, setEdit }: { edit?: string; setEdit(id?: string): void }) {
   const { settings, usage } = useUI((s) => s.app!)
   const [removing, setRemoving] = useState<string | null>(null)
-  if (edit) return <AIForm key={edit} initial={settings.ais.find((a) => a.id === edit) ?? null} onDone={() => setEdit()} onCancel={() => setEdit()} />
+  if (edit) return <AIForm key={edit} preset={edit.startsWith('novo:') ? edit.slice(5) : undefined} initial={settings.ais.find((a) => a.id === edit) ?? null} onDone={() => setEdit()} onCancel={() => setEdit()} />
   return <>
     {settings.ais.map((a) => <div className="airow" key={a.id} style={{ '--c': tint(a) } as React.CSSProperties}>
       <Dot ai={a} on={a.enabled} />

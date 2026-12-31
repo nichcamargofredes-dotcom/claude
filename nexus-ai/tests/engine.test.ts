@@ -185,6 +185,7 @@ it('sem saldo ou no limite do provedor, a IA fica de fora das próximas chamadas
   expect((await r.send(conv(), 'Oi')).msg.content).toBe('salvo')
   expect(r.meter.usage(r.st.ais[0]).level).toBe('blocked')
   await r.send(conv(), 'Oi'); expect(r.calls.map((c) => c.id)).toEqual(['a', 'b', 'b'])
+  expect(describeStatus(undefined, 'You have no credits remaining. Add credits to continue using the API [credit_balance_exhausted]')).toMatchObject({ noCredit: true, message: expect.stringMatching(/^sem crédito/) })
   expect((describeStatus(400, 'Your credit balance is too low') as AIError).waitMs).toBe(900_000)
   expect(describeStatus(400, 'campo inválido').waitMs).toBe(0)
 })

@@ -37,7 +37,7 @@ export class AIError extends Error {
   constructor(message: string, readonly status?: number, /** Quanto esperar antes de usar esta IA de novo. */ readonly waitMs = 0, readonly noCredit = false) { super(message) }
 }
 
-const NO_CREDIT = /insufficient_quota|exceeded your current quota|credit balance|billing/i
+const NO_CREDIT = /insufficient_quota|exceeded your current quota|credit balance|billing|no credits remaining|credit_balance_exhausted/i
 
 export function describeStatus(status: number | undefined, raw: string, headers?: Headers): AIError {
   const detail = raw.length > 300 ? raw.slice(0, 300) + '…' : raw
@@ -47,9 +47,10 @@ export function describeStatus(status: number | undefined, raw: string, headers?
     404: 'Modelo ou endereço não encontrado neste provedor.',
     429: 'Limite de uso ou saldo do provedor atingido. Tente de novo em instantes.'
   }
+  // Durante a resposta, o provedor pode avisar sem código HTTP; por isso o crédito vem antes da conexão.
+  if (status === 402 || NO_CREDIT.test(raw)) return new AIError('sem crédito de API na conta. A assinatura do aplicativo não inclui a API.', status, 900_000, true)
   if (status === undefined) return new AIError(`Sem conexão com o provedor. ${detail}`)
   const retry = Number(headers?.get('retry-after')) || 0
-  if (status === 402 || NO_CREDIT.test(raw)) return new AIError('sem crédito de API na conta. A assinatura do aplicativo não inclui a API.', status, 900_000, true)
   const wait = status === 429 ? Math.min(3_600_000, Math.max(60_000, retry * 1000)) : 0
   if (wait) return new AIError(`${known[429]} (${detail})`, status, wait)
   if (known[status]) return new AIError(`${known[status]} (${detail})`, status)

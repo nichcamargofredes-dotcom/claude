@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, BookOpen, Brain, ExternalLink, FileText, Hand, MoreHorizontal, Paperclip, Pause, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpen, Brain, ExternalLink, FileText, Hand, MoreHorizontal, Paperclip, Pause, Play, Plus, RotateCcw, Square, UserRound, X } from 'lucide-react'
 import type { Attachment, Conversation, GeneratedImage, Message, Run } from '@shared/types'
 import { nexus } from '../api'
 import { attempt, liveRun, tint, useAI, useUI } from '../state'
@@ -22,6 +22,8 @@ const Bubble = memo(function Bubble({ m, run, convId }: { m: Message; run?: Run;
   const step = run?.direct ? run.steps[0] : undefined
   const ai = useAI(m.aiId ?? step?.aiId)
   const catalog = useUI((s) => s.app!.catalog)
+  const ais = useUI((s) => s.app!.settings.ais)
+  const show = useUI((s) => s.show)
   const [sources, setSources] = useState(false)
   if (m.role === 'user') return (
     <article className="msg user">
@@ -45,6 +47,10 @@ const Bubble = memo(function Bubble({ m, run, convId }: { m: Message; run?: Run;
       {!live && <footer>
         {run && ['stopped', 'limit', 'error'].includes(run.status) && <button className="text" onClick={() => void attempt(() => nexus.resume(convId, run.id))}>
           <RotateCcw />{run.status === 'limit' ? 'Continuar com novos limites' : run.status === 'error' ? 'Tentar de novo' : 'Continuar de onde parou'}</button>}
+        {run?.noCredit?.map((id) => {
+          const mine = catalog.find((x) => x.account && x.family === id)
+          return mine && !ais.some((a) => a.enabled && a.catalogId === mine.id) && <button key={`conta-${id}`} className="text" onClick={() => show({ kind: 'settings', tab: 'ias', edit: `novo:${mine.id}` })}><UserRound />Usar minha conta {mine.short}, sem crédito</button>
+        })}
         {run?.noCredit?.map((id) => { const e = catalog.find((x) => x.id === id); return e?.billingUrl && <button key={id} className="text" onClick={() => void nexus.openExternal(e.billingUrl!)}><ExternalLink />Adicionar crédito: {e.name}</button> })}
         {m.content && <CopyButton text={m.content} label="Copiar resposta" />}
         {m.content && <button className="icon small" aria-label="Guardar na memória" title="Guardar na memória do Obsidian" onClick={() => {

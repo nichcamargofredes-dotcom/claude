@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
+import { mockAPI } from '../mock-api'
 
 const FAKE = `#!/usr/bin/env node
 const fs = require('fs'), a = process.argv.slice(2), dir = __dirname
@@ -41,6 +42,31 @@ test('conecta pela conta, sem chave de API', async () => {
     await expect(p.getByText('Resposta pela conta.')).toBeVisible()
     await p.getByRole('button', { name: 'Gastos' }).click()
     await expect(p.getByText('incluído na sua conta')).toBeVisible()
+  }
+  if (!win) {
+    // Com a chave sem crédito, o erro oferece a conta e desliga a conexão paga.
+    const api = await mockAPI(() => ({ status: 400, message: 'You have no credits remaining. [credit_balance_exhausted]' }))
+    await p.evaluate(async (url) => {
+      const n = (window as any).nexusBridge.calls, r = await n.getState(), s = r.data ?? r.value
+      const { hasKey: _h, needsKey: _n, ...conta } = s.settings.ais[0]
+      await n.removeAI(conta.id)
+      await n.saveAI({ config: { ...conta, id: 'paga', catalogId: 'anthropic', name: 'Claude por chave', model: 'claude-sonnet-5-6', baseURL: url }, key: 'x' })
+    }, api.url)
+    await p.keyboard.press('Escape')
+    await p.getByRole('button', { name: 'Nova conversa' }).click()
+    await p.getByLabel('Mensagem').fill('Oi de novo'); await p.getByLabel('Mensagem').press('Enter')
+    await expect(p.getByText(/sem crédito de API na conta/)).toBeVisible()
+    await shot('conta-4-sem-credito')
+    await p.getByRole('button', { name: 'Usar minha conta Claude, sem crédito' }).click()
+    await expect(p.getByText('Conectado à sua conta Claude')).toBeVisible()
+    await expect(p.getByRole('switch', { name: 'Desligar a conexão por chave de API' })).toBeChecked()
+    await shot('conta-5-trocar')
+    await p.getByRole('button', { name: 'Salvar', exact: true }).click()
+    await expect(p.getByRole('switch', { name: 'Claude por chave ativa' })).not.toBeChecked()
+    await p.keyboard.press('Escape')
+    await p.getByRole('button', { name: 'Tentar de novo' }).click()
+    await expect(p.getByText('Resposta pela conta.')).toBeVisible()
+    api.close()
   }
   await app.close()
   await fs.rm(base, { recursive: true, force: true }).catch(() => {})
