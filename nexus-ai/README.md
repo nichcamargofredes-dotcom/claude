@@ -4,7 +4,7 @@ Aplicativo para Windows em que várias inteligências artificiais dividem uma ta
 
 ## Instalar
 
-O instalador é gerado pelo GitHub Actions a cada mudança: aba **Actions** → **NEXUS AI (Windows)** → execução mais recente → **NEXUS-AI-instalador**. O programa ainda não tem assinatura digital, então o Windows pode mostrar o aviso do SmartScreen: **Mais informações** → **Executar assim mesmo**.
+**[Baixar para Windows](https://github.com/nichcamargofredes-dotcom/claude/releases/latest/download/NEXUS-AI-Setup.exe)**, sem precisar de conta. O GitHub Actions gera, instala e testa cada versão antes de publicar. O programa ainda não tem assinatura digital, então o Windows pode mostrar o aviso do SmartScreen: **Mais informações** → **Executar assim mesmo**.
 
 Para gerar no seu computador, com Node.js 22 ou mais novo:
 

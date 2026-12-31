@@ -36,3 +36,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: telas, path: nexus-ai/telas, if-no-files-found: ignore }
+  # Só chega aqui o instalador que já foi instalado e testado. A permissão de escrita vale apenas para esta etapa.
+  publicar:
+    needs: windows
+    if: github.ref == 'refs/heads/claude/gallant-lamport-sm5in0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: NEXUS-AI-instalador }
+      - run: |
+          file=$(ls NEXUS-AI-Setup-*.exe)
+          version=${file#NEXUS-AI-Setup-}; version=${version%.exe}
+          tag="nexus-ai-v$version"
+          mv "$file" NEXUS-AI-Setup.exe
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --latest --title "NEXUS AI $version" \
+            --notes "Instalador para Windows. Baixe NEXUS-AI-Setup.exe e abra. Se o Windows avisar que o programa é desconhecido: Mais informações → Executar assim mesmo."
+          gh release upload "$tag" NEXUS-AI-Setup.exe --clobber
