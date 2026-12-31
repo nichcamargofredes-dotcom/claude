@@ -124,7 +124,9 @@ it('pausa, recebe orientação, retoma, interrompe e assume o controle', async (
   let end = r.send(c, 'Crie algo')
   const run = Object.values(c.runs)[0]
   while (run.steps[0]?.status !== 'running') await sleep(2)
-  r.e.pause(c.id); await sleep(80)
+  r.e.pause(c.id)
+  while (run.steps[0].status === 'running') await sleep(2)
+  await sleep(50) // tempo de sobra para a próxima começar, se a pausa não valesse
   expect(run.steps.map((s) => s.status)).toEqual(['done', 'pending', 'pending'])
   r.e.guide(c.id, 'USE_AZUL'); r.e.resume(c, run.id)
   while (run.steps[1].status !== 'running') await sleep(2)
