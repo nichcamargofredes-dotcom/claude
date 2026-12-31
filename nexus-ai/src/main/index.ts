@@ -2,17 +2,19 @@ import { BrowserWindow, app, dialog, ipcMain, session, shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { AIConfig, AIDraft, AppState, Conversation, NexusApi, NexusEvents, Project, Result } from '@shared/types'
+import type { AIConfig, AIDraft, AppState, Conversation, NexusApi, NexusEvents, Project, Result, Spending } from '@shared/types'
 import { INVOKE_CHANNELS, importedId } from '@shared/types'
 import { CATALOG, catalogOf } from '@shared/catalog'
-import { callAI, drawAI, listModels, testAI } from './ai'
+import { callAI, drawAI, listModels, testAI, transcribeAI } from './ai'
+import { AIError } from './ai/types'
 import { importAttachment, loadAttachment, readText } from './attachments'
 import { Engine, uid } from './engine/engine'
-import { Meter, type MeterData } from './meter'
+import { Ledger, Meter, type MeterData } from './meter'
 import { readJSON } from './fsx'
 import { Imports, readExport } from './importer'
 import { Secrets } from './secrets'
 import { Store } from './store'
+import { Updater } from './updater'
 import type { IndexClient } from './vault/indexer-client'
 import { openIndex } from './vault/indexer-client'
 import { Vault } from './vault/vault'
@@ -24,6 +26,8 @@ if (!app.requestSingleInstanceLock()) app.quit()
 let win: BrowserWindow | null = null
 let store: Store
 let meter = new Meter()
+let ledger = new Ledger()
+const updater = new Updater(() => store.settings.autoUpdate, (update) => emit('state', { update }))
 let imports: Imports
 const secrets = new Secrets()
 
@@ -72,6 +76,7 @@ const engine = new Engine({
   call: (ai, req, onDelta, signal) => callAI(ai, secrets.get(ai.id), req, onDelta, signal),
   draw: (ai, prompt, signal) => drawAI(ai, secrets.get(ai.id), prompt, signal),
   get meter() { return meter },
+  spent: (ai, cost, tokens, images) => ledger.add(ai, cost, tokens, images),
   async saveImage(c, name, data) {
     const id = uid()
     await store.putBlob(id, data)
@@ -166,7 +171,7 @@ const api: Handlers = {
   async getState() {
     return {
       version: app.getVersion(), settings: settingsView(), catalog: CATALOG, conversations: store.summaries, projects: store.projects,
-      vault: vault.status, secureStorage: Secrets.secure, usage: usageView(), imports: imports.index
+      vault: vault.status, secureStorage: Secrets.secure, usage: usageView(), imports: imports.index, spending: ledger.data, update: updater.ready
     }
   },
   async finishOnboarding() { store.settings.onboarded = true; settingsChanged() },
@@ -174,6 +179,7 @@ const api: Handlers = {
     const s = store.settings
     if (p.coordinatorId !== undefined) s.coordinatorId = p.coordinatorId
     if (p.approvePlan !== undefined) s.approvePlan = p.approvePlan
+    if (p.autoUpdate !== undefined) s.autoUpdate = !!p.autoUpdate
     if (p.limits) {
       const lim = (v: number, min: number, max: number, old: number) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : old)
       const o = s.limits
@@ -267,6 +273,39 @@ const api: Handlers = {
   },
   async testAI(d) { const r = await testAI(cleanConfig(d.config), draftKey(d)); meter.unblock(d.config.id); return r },
   async listModels(d) { return listModels(cleanConfig({ ...d.config, model: d.config.model || '-' }), draftKey(d)) },
+
+  async transcribe(raw) {
+    const wav = Buffer.from(raw)
+    if (wav.length < 3200 || wav.length > 12_000_000 || wav.toString('latin1', 0, 4) !== 'RIFF') throw new Error('A gravação ficou curta demais. Fale por mais tempo.')
+    // Primeiro quem costuma ter uso gratuito; se falhar, tenta a próxima.
+    const ais = store.settings.ais.filter((a) => a.enabled && catalogOf(a.catalogId).voice && meter.tokensLeft(a) > 0)
+      .sort((a, b) => Number(meter.usage(a).level === 'blocked') - Number(meter.usage(b).level === 'blocked') || Number(b.catalogId === 'gemini') - Number(a.catalogId === 'gemini'))
+    if (!ais.length) throw new Error('Conecte o Gemini ou o ChatGPT para falar por voz.')
+    const errors: string[] = []
+    for (const ai of ais) try {
+      const r = await transcribeAI(ai, secrets.get(ai.id), wav, AbortSignal.timeout(90_000))
+      ledger.add(ai, r.cost, r.tokens)
+      meter.add(ai.id, r.tokens)
+      meter.unblock(ai.id)
+      if (!r.text) throw new Error('Não entendi nenhuma fala na gravação.')
+      return r.text
+    } catch (e) {
+      if (!(e instanceof AIError)) throw e
+      if (e.waitMs) meter.block(ai.id, e.waitMs)
+      errors.push(`${ai.name}: ${e.message}`)
+    }
+    throw new Error(errors.join('\n'))
+  },
+  async checkUpdate() { return updater.check() },
+  async installUpdate() {
+    if (!updater.ready) throw new Error('A atualização ainda está sendo baixada.')
+    if (store.summaries.some((c) => engine.isActive(c.id))) throw new Error('As IAs ainda estão trabalhando. Espere terminarem ou interrompa antes de atualizar.')
+    // Grava tudo antes: o instalador encerra o app sem esperar.
+    await vault.flush()
+    await store.flush()
+    closing = true
+    updater.install()
+  },
 
   async importChats() {
     const r = await dialog.showOpenDialog(win!, { title: 'Escolha o arquivo de exportação', buttonLabel: 'Trazer conversas', filters: [{ name: 'Exportação do ChatGPT ou do Claude', extensions: ['zip', 'json'] }], properties: ['openFile', 'multiSelections'] })
@@ -468,7 +507,11 @@ app.on('before-quit', (e) => {
 
 void app.whenReady().then(async () => {
   app.setAppUserModelId('ai.nexus.desktop')
-  session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false))
+  session.defaultSession.setPermissionRequestHandler((w, perm, cb, d) => {
+    // Só o microfone, só para a janela do app; câmera, localização e o resto continuam negados.
+    const kinds = 'mediaTypes' in d ? d.mediaTypes : undefined
+    cb(perm === 'media' && w === win?.webContents && d.isMainFrame && !!kinds?.length && kinds.every((k) => k === 'audio'))
+  })
   const dir = app.getPath('userData')
   store = new Store(path.join(dir, 'dados'))
   await store.load()
@@ -478,8 +521,11 @@ void app.whenReady().then(async () => {
   let usageTimer: NodeJS.Timeout | null = null
   const tell = () => { usageTimer = null; emit('state', { usage: usageView() }) }
   meter = new Meter(await readJSON<MeterData | undefined>(store.usageFile(), undefined), (d) => { store.saveUsage(d); usageTimer ??= setTimeout(tell, 250) })
+  let spendTimer: NodeJS.Timeout | null = null
+  ledger = new Ledger(await readJSON<Spending | undefined>(store.spendingFile(), undefined), (d) => { store.saveSpending(d); spendTimer ??= setTimeout(() => { spendTimer = null; emit('state', { spending: d }) }, 250) })
   // Bloqueios vencem e o dia vira sem que nenhuma chamada aconteça.
   setInterval(tell, 60_000)
   createWindow()
+  updater.start()
   await vault.open().then(syncFromVault).catch((e) => console.error('Vault', e))
 })

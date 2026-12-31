@@ -13,6 +13,11 @@ nsis:
   perMachine: false
   language: "1046"
   installerLanguages: [pt_BR]
-  artifactName: NEXUS-AI-Setup-${version}.exe
+  artifactName: NEXUS-AI-Setup.exe
+  differentialPackage: false
   shortcutName: NEXUS AI
   deleteAppDataOnUninstall: false
+# De onde o programa instalado busca versões novas (só sai daqui o que passou nos testes).
+publish:
+  provider: generic
+  url: https://github.com/nichcamargofredes-dotcom/claude/releases/latest/download

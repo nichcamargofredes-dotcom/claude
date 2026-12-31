@@ -6,7 +6,7 @@ import { Engine } from './engine/engine'
 import { readJSON, writeAtomic } from './fsx'
 
 export const DEFAULTS: Settings = {
-  ais: [], coordinatorId: null, approvePlan: true, onboarded: false, ignoredIds: [],
+  ais: [], coordinatorId: null, approvePlan: true, onboarded: false, ignoredIds: [], autoUpdate: true,
   limits: { maxSteps: 12, maxCycles: 3, maxCostUSD: 1, maxMinutes: 20, maxParallel: 3 },
   vault: { path: null, readFolders: [], autosave: { conversas: true, tarefas: true, pesquisas: true, resultados: true, memoria: true } }
 }
@@ -62,6 +62,8 @@ export class Store {
 
   usageFile() { return this.file('uso.json') }
   saveUsage(d: unknown) { this.later('usage', () => writeAtomic(this.usageFile(), JSON.stringify(d))) }
+  spendingFile() { return this.file('gastos.json') }
+  saveSpending(d: unknown) { this.later('spending', () => writeAtomic(this.spendingFile(), JSON.stringify(d))) }
   saveSettings() { this.later('settings', () => writeAtomic(this.file('configuracoes.json'), JSON.stringify(this.settings, null, 2))) }
   saveProjects() { this.later('projects', () => writeAtomic(this.file('projetos.json'), JSON.stringify(this.projects))) }
 

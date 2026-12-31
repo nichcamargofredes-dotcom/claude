@@ -21,7 +21,12 @@ export interface Connection { apiKey: string; baseURL?: string; model: string; u
 
 export interface Drawing { data: Buffer; cost: number; tokens: number }
 
+/** cost null = usa o preço por token configurado na IA. */
+export interface Transcript { text: string; cost: number | null; usage: Usage }
+
 export interface Adapter {
+  /** Recebe WAV mono de 16 kHz e 16 bits. */
+  transcribe?(c: Connection, wav: Buffer, signal: AbortSignal): Promise<Transcript>
   draw?(c: Connection, prompt: string, signal: AbortSignal): Promise<Drawing>
   stream(c: Connection, req: ChatRequest, onDelta: (t: string) => void, signal: AbortSignal): Promise<ChatResult>
   models(c: Omit<Connection, 'model'>): Promise<string[]>

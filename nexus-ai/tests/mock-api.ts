@@ -10,12 +10,18 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwA
 export async function mockAPI(reply: Reply, delay = 0): Promise<{ url: string; seen: Seen[]; close(): void; server: Server }> {
   const seen: Seen[] = []
   const server = createServer(async (req, res) => {
-    let raw = ''
-    for await (const c of req) raw += c
+    const chunks: Buffer[] = []
+    for await (const c of req) chunks.push(c as Buffer)
+    const raw = Buffer.concat(chunks).toString('utf8')
     const url = req.url ?? ''
     if (req.method === 'GET') {
       res.setHeader('content-type', 'application/json')
       return res.end(JSON.stringify({ object: 'list', has_more: false, first_id: null, last_id: null, data: [{ id: 'gpt-6.2-sol', object: 'model', type: 'model' }, { id: 'claude-opus-5-6', object: 'model', type: 'model' }] }))
+    }
+    if (url.includes('/audio/transcriptions')) {
+      seen.push({ provider: 'openai', body: { form: Buffer.concat(chunks).toString('latin1') }, prompt: 'VOZ', headers: req.headers })
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ text: 'Texto que eu falei.', usage: { type: 'duration', seconds: 2 } }))
     }
     const body = JSON.parse(raw)
     if (url.includes('/images/generations')) {
@@ -33,6 +39,10 @@ export async function mockAPI(reply: Reply, delay = 0): Promise<{ url: string; s
     if (typeof out !== 'string') {
       res.writeHead(out.status, { 'content-type': 'application/json', 'x-should-retry': 'false' })
       return res.end(JSON.stringify({ type: 'error', error: { type: 'error', message: out.message } }))
+    }
+    if (provider === 'compat' && !body.stream) {
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ id: 'c', object: 'chat.completion', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: out } }], usage: { prompt_tokens: 60, completion_tokens: 10, total_tokens: 70 } }))
     }
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const send = (event: string | null, data: unknown) => res.write(`${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(data)}\n\n`)

@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { ChevronRight, FolderPlus, PanelLeft, Pencil, Search, Settings2, SquarePen } from 'lucide-react'
+import { ChevronRight, FolderPlus, PanelLeft, Pencil, Search, RefreshCw, Settings2, SquarePen, Wallet } from 'lucide-react'
 import type { ConversationSummary, Project } from '@shared/types'
-import { useUI } from '../state'
+import { nexus } from '../api'
+import { attempt, useUI } from '../state'
 import { AIGroups, ImportedHits, useMore } from './AIGroups'
 import { Mark } from './ui'
 
@@ -47,7 +48,7 @@ function NexusGroup() {
 }
 
 export function Sidebar({ onHide }: { onHide(): void }) {
-  const { conversations, vault } = useUI((s) => s.app!)
+  const { conversations, vault, update } = useUI((s) => s.app!)
   const { show, fresh } = useUI.getState()
   const [q, setQ] = useState('')
   const found = conversations.filter((c) => !q || norm(c.title).includes(norm(q)))
@@ -63,9 +64,11 @@ export function Sidebar({ onHide }: { onHide(): void }) {
         {q && found.map((c) => <Item c={c} key={c.id} />)}
         {q && <ImportedHits q={norm(q)} none={!found.length} />}
       </div>
+      {update && <button className="update" onClick={() => void attempt(() => nexus.installUpdate())}><RefreshCw /><span>Versão {update.version} pronta<small>Reiniciar e atualizar</small></span></button>}
       <footer>
         <button className="item" title={vault.error ?? vault.path ?? ''} onClick={() => show({ kind: 'settings', tab: 'obsidian' })}>
           <i className={`dot ${vault.error ? 'warn' : vault.connected ? 'ok' : ''}`} />{status}</button>
+        <button className="icon" aria-label="Gastos" title="Gastos" onClick={() => show({ kind: 'settings', tab: 'gastos' })}><Wallet /></button>
         <button className="icon" aria-label="Configurações" title="Configurações" onClick={() => show({ kind: 'settings', tab: 'ias' })}><Settings2 /></button>
       </footer>
     </nav>

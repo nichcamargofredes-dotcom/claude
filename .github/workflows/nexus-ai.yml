@@ -8,7 +8,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: nexus-ai
@@ -23,16 +23,29 @@ jobs:
       - run: npm run dist
       - name: Instalar o programa gerado
         run: |
-          $setup = (Get-ChildItem release/NEXUS-AI-Setup-*.exe)[0].FullName
+          $setup = (Get-ChildItem release/NEXUS-AI-Setup.exe)[0].FullName
           Start-Process $setup -ArgumentList '/S' -Wait
           $exe = "$env:LOCALAPPDATA\Programs\nexus-ai\NEXUS AI.exe"
           if (!(Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'NEXUS AI.exe')[0].FullName }
           "NEXUS_EXE=$exe" >> $env:GITHUB_ENV
       - name: Testar o programa instalado
-        run: npx playwright test --trace off
+        run: npx playwright test app.spec --trace off
+        env: { SHOTS: '${{ github.workspace }}/nexus-ai/telas' }
+      - name: Testar a atualização automática
+        run: |
+          npx electron-builder --win --publish never "-c.extraMetadata.version=99.0.0" "-c.directories.output=release-teste"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NEXUS_UPDATE_DIR = "$PWD/release-teste"
+          npx playwright test update.spec --trace off
         env: { SHOTS: '${{ github.workspace }}/nexus-ai/telas' }
       - uses: actions/upload-artifact@v4
-        with: { name: NEXUS-AI-instalador, path: nexus-ai/release/NEXUS-AI-Setup-*.exe, if-no-files-found: error, compression-level: 0 }
+        with:
+          name: NEXUS-AI-instalador
+          path: |
+            nexus-ai/release/NEXUS-AI-Setup.exe
+            nexus-ai/release/latest.yml
+          if-no-files-found: error
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: telas, path: nexus-ai/telas, if-no-files-found: ignore }
@@ -50,10 +63,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: NEXUS-AI-instalador }
       - run: |
-          file=$(ls NEXUS-AI-Setup-*.exe)
-          version=${file#NEXUS-AI-Setup-}; version=${version%.exe}
+          version=$(sed -n 's/^version: //p' latest.yml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="nexus-ai-v$version"
-          mv "$file" NEXUS-AI-Setup.exe
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --latest --title "NEXUS AI $version" \
-            --notes "Instalador para Windows. Baixe NEXUS-AI-Setup.exe e abra. Se o Windows avisar que o programa é desconhecido: Mais informações → Executar assim mesmo."
-          gh release upload "$tag" NEXUS-AI-Setup.exe --clobber
+          # Uma versão publicada não muda mais: quem já a instalou não receberia a troca.
+          if gh release view "$tag" >/dev/null 2>&1; then echo "::notice::A versão $version já foi publicada; aumente a versão no package.json."; exit 0; fi
+          # Os arquivos sobem antes de a versão ficar visível, para ninguém baixar uma atualização pela metade.
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "NEXUS AI $version" \
+            --notes "Instalador para Windows. Baixe NEXUS-AI-Setup.exe e abra. Se o Windows avisar que o programa é desconhecido: Mais informações → Executar assim mesmo." \
+            NEXUS-AI-Setup.exe latest.yml

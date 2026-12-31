@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
-import { callAI, listModels } from '../src/main/ai'
+import { callAI, listModels, transcribeAI } from '../src/main/ai'
 import { ai } from './helpers'
 import { type Reply, mockAPI } from './mock-api'
 
@@ -57,4 +57,19 @@ it('lista modelos e exige chave', async () => {
   expect(await listModels(ai('o', { catalogId: 'openai', baseURL: api.url }), 'k')).toEqual(['gpt-6.2-sol'])
   expect(await listModels(ai('c', { baseURL: api.url }), 'k')).toContain('claude-opus-5-6')
   await expect(callAI(ai('c'), null, req(), () => {}, new AbortController().signal)).rejects.toThrow(/Falta a chave/)
+})
+
+it('transcreve a fala pela OpenAI (por minuto) e pelo Gemini (por token)', async () => {
+  let out = 'Bom dia.'
+  await start(() => out)
+  const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(40 + 32_000 * 60)]), sig = new AbortController().signal
+  const o = await transcribeAI({ ...cases[1][1], baseURL: api.url + '/v1' }, 'k', wav, sig)
+  expect(o.text).toBe('Texto que eu falei.'); expect(o.cost).toBeCloseTo(0.0045)
+  expect(api.seen[0].body.form).toMatch(/gpt-transcribe[\s\S]*fala\.wav|fala\.wav[\s\S]*gpt-transcribe/)
+  const gem = { ...cases[2][1], baseURL: api.url + '/v1', priceIn: null, priceOut: null }
+  expect(await transcribeAI(gem, 'k', wav, sig)).toEqual({ text: 'Bom dia.', cost: null, tokens: 70 })
+  expect(api.seen[1].body.messages[0].content[1]).toMatchObject({ type: 'input_audio', input_audio: { format: 'wav' } })
+  out = '[sem fala]'
+  expect((await transcribeAI(gem, 'k', wav, sig)).text).toBe('')
+  await expect(transcribeAI(cases[0][1], 'k', wav, sig)).rejects.toThrow(/não transcreve/)
 })

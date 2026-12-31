@@ -1,7 +1,26 @@
-import type { AIConfig, AIUsage } from '@shared/types'
+import type { AIConfig, AIUsage, Spending } from '@shared/types'
 
 export interface MeterData { day: string; use: Record<string, { tokens: number; images: number }>; blocked: Record<string, number> }
 const today = () => new Date().toLocaleDateString('sv')
+
+const KEEP_DAYS = 400
+
+/** Histórico de gastos por dia e por IA. */
+export class Ledger {
+  constructor(readonly data: Spending = {}, private changed: (d: Spending) => void = () => {}) {}
+  add(ai: Pick<AIConfig, 'id' | 'name'>, cost: number | null, tokens: number, images = 0) {
+    const day = (this.data[today()] ??= {})
+    const s = (day[ai.id] ??= { name: ai.name, cost: 0, tokens: 0, images: 0, unpriced: false })
+    s.name = ai.name
+    s.cost += cost ?? 0
+    s.tokens += tokens
+    s.images += images
+    if (cost === null) s.unpriced = true
+    const days = Object.keys(this.data).sort()
+    for (const old of days.slice(0, Math.max(0, days.length - KEEP_DAYS))) delete this.data[old]
+    this.changed(this.data)
+  }
+}
 
 /** Quanto cada IA já foi usada hoje, e quais o provedor bloqueou por limite ou falta de saldo. */
 export class Meter {

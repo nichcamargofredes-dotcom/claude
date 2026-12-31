@@ -4,6 +4,7 @@ import type { Limits } from '@shared/types'
 import { nexus } from '../api'
 import { attempt, useUI } from '../state'
 import { AIsPane } from './AIs'
+import { SpendingPane } from './Spending'
 import { Dialog, Field, Mark, Toggle } from './ui'
 import { VaultPane, VaultPicker } from './VaultPane'
 
@@ -23,11 +24,13 @@ function ExecPane() {
     {LIMITS.map(([k, label, hint]) => <Field key={`${k}${settings.limits[k]}`} label={label} hint={hint}><input inputMode="decimal" defaultValue={String(settings.limits[k]).replace('.', ',')}
       onBlur={(e) => { const n = Number(e.target.value.replace(',', '.')); if (Number.isFinite(n) && n > 0 && n !== settings.limits[k]) save({ limits: { ...settings.limits, [k]: n } }); else e.target.value = String(settings.limits[k]).replace('.', ',') }}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></Field>)}
-    <p className="sub">NEXUS AI {version}</p>
+    <h3>Atualizações</h3>
+    <Toggle label="Atualizar automaticamente" hint="Baixa a versão nova em segundo plano e instala quando você fecha o NEXUS." on={settings.autoUpdate} onChange={(autoUpdate) => save({ autoUpdate })} />
+    <div className="actions"><small className="grow">NEXUS AI {version}</small><button className="quiet" onClick={() => void attempt(async () => { const v = await nexus.checkUpdate(); useUI.getState().say(v ? `Versão ${v} encontrada. Avisaremos quando estiver pronta.` : 'Você já tem a versão mais recente.') })}>Procurar atualização</button></div>
   </>
 }
 
-const TABS = [['ias', 'Inteligências'], ['obsidian', 'Obsidian'], ['execucao', 'Execução']] as const
+const TABS = [['ias', 'Inteligências'], ['obsidian', 'Obsidian'], ['execucao', 'Execução'], ['gastos', 'Gastos']] as const
 
 export function SettingsDialog({ tab, edit }: { tab: (typeof TABS)[number][0]; edit?: string }) {
   const show = useUI((s) => s.show)
@@ -35,7 +38,7 @@ export function SettingsDialog({ tab, edit }: { tab: (typeof TABS)[number][0]; e
     <div className="tabs" role="tablist">{TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => show({ kind: 'settings', tab: id })}>{label}</button>)}</div>
     <div className="pane" role="tabpanel">
       {tab === 'ias' && <AIsPane edit={edit} setEdit={(id) => show({ kind: 'settings', tab: 'ias', edit: id })} />}
-      {tab === 'obsidian' && <VaultPane />}{tab === 'execucao' && <ExecPane />}
+      {tab === 'obsidian' && <VaultPane />}{tab === 'execucao' && <ExecPane />}{tab === 'gastos' && <SpendingPane />}
     </div>
   </Dialog>
 }

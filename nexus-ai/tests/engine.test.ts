@@ -3,7 +3,7 @@ import type { Conversation, Message, Run, Settings } from '@shared/types'
 import type { ChatRequest } from '../src/main/ai/types'
 import { Engine } from '../src/main/engine/engine'
 import { ensureSingleFinal, extractJSON, extractOutput, parseSteps } from '../src/main/engine/parse'
-import { Meter } from '../src/main/meter'
+import { Ledger, Meter } from '../src/main/meter'
 import { AIError, describeStatus } from '../src/main/ai/types'
 import { ai, conv, settings } from './helpers'
 
@@ -14,11 +14,12 @@ const isReview = (p: string) => p.includes('"concluido":true|false')
 
 function rig(handler: Handler, s: Partial<Settings> = {}) {
   const meter = new Meter()
+  const ledger = new Ledger()
   const st = settings({ ais: [ai('a'), ai('b', { hue: 1 })], approvePlan: false, ...s })
   const calls: { id: string; prompt: string; req: ChatRequest }[] = []
   let onEnd: (v: { run: Run; msg: Message; files: unknown[] }) => void = () => {}
   const e = new Engine({
-    meter, draw: async (x, prompt) => { calls.push({ id: x.id, prompt: `DESENHO ${prompt}`, req: null as never }); return { data: Buffer.from('png'), cost: 0.05, tokens: 1000 } },
+    meter, spent: (x, cost, tokens, images) => ledger.add(x, cost, tokens, images), draw: async (x, prompt) => { calls.push({ id: x.id, prompt: `DESENHO ${prompt}`, req: null as never }); return { data: Buffer.from('png'), cost: 0.05, tokens: 1000 } },
     saveImage: async (_c, name) => ({ id: 'img', name: `${name}.png`, path: `NEXUS AI/${name}.png` }),
     settings: () => st, project: () => null, recall: async () => ({ text: 'NOTA_RELEVANTE', refs: [{ path: 'x.md', title: 'x' }] }),
     userInstructions: async () => 'INSTRUCAO_FIXA', projectContext: async () => '', loadAttachment: async () => ({ type: 'text', text: 'ANEXO' }),
@@ -34,7 +35,7 @@ function rig(handler: Handler, s: Partial<Settings> = {}) {
   })
   const ended = () => new Promise<{ run: Run; msg: Message; files: unknown[] }>((r) => { onEnd = r })
   const send = (c: Conversation, t: string) => { const p = ended(); e.send(c, t, []); return p }
-  return { e, st, meter, calls, send, ended }
+  return { e, st, meter, ledger, calls, send, ended }
 }
 const step = (id: string, ia: string, depende: string[] = [], tipo = 'criacao') => ({ id, titulo: `T${id}`, instrucao: `FAZER_${id}`, ia, depende, tipo, web: false })
 const team = (...etapas: unknown[]) => 'Claro!\n```json\n' + JSON.stringify({ modo: 'equipe', titulo: 'Título', etapas }) + '\n```'
@@ -211,4 +212,15 @@ it('IA poupada recebe menos material e menos raciocínio fora do trabalho pesado
   const [light, code] = ['e2', 'e3'].map((k) => r.calls.find((c) => c.prompt.includes(`FAZER_${k}`))!)
   expect(light.prompt.length).toBeLessThan(25_000); expect(light.req.quick).toBe(true); expect(light.req.system).toContain('poupar')
   expect(code.prompt.length).toBeGreaterThan(50_000); expect(code.req.quick).toBe(false)
+})
+
+it('o histórico de gastos bate com o custo da execução e guarda uso sem preço', async () => {
+  const r = rig(() => 'ok')
+  const { run } = await r.send(conv(), 'Oi')
+  const day = Object.values(r.ledger.data)[0]
+  expect(run.cost).toBeGreaterThan(0)
+  expect(Object.values(day).reduce((t, s) => t + s.cost, 0)).toBeCloseTo(run.cost)
+  expect(Object.values(day).reduce((t, s) => t + s.tokens, 0)).toBe(run.tokens)
+  r.ledger.add({ id: 'z', name: 'Z' }, null, 10)
+  expect(day.z).toMatchObject({ cost: 0, tokens: 10, unpriced: true })
 })

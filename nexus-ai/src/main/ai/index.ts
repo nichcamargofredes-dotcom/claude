@@ -2,6 +2,7 @@ import type { AdapterKind, AIConfig } from '@shared/types'
 import { catalogOf } from '@shared/catalog'
 import { anthropicAdapter } from './anthropic'
 import { compatAdapter, openaiAdapter } from './openai'
+import { costOf } from '../engine/cost'
 import { type Drawing, type Adapter, type ChatRequest, type ChatResult, AIError } from './types'
 
 const ADAPTERS: Record<AdapterKind, Adapter> = {
@@ -31,6 +32,13 @@ export async function drawAI(ai: AIConfig, key: string | null, prompt: string, s
   const { adapter, conn } = resolve(ai, key)
   if (!adapter.draw || !ai.imageModel) throw new AIError(`${ai.name} não gera imagens.`)
   return adapter.draw({ ...conn, model: ai.imageModel }, prompt, signal)
+}
+
+export async function transcribeAI(ai: AIConfig, key: string | null, wav: Buffer, signal: AbortSignal) {
+  const { adapter, conn } = resolve(ai, key)
+  if (!adapter.transcribe) throw new AIError(`${ai.name} não transcreve áudio.`)
+  const r = await adapter.transcribe(conn, wav, signal)
+  return { text: r.text, cost: r.cost ?? costOf(ai, r.usage), tokens: r.usage.input + r.usage.output }
 }
 
 export const listModels = async (ai: AIConfig, key: string | null): Promise<string[]> => {

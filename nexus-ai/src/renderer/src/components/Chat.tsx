@@ -4,6 +4,7 @@ import type { Attachment, Conversation, GeneratedImage, Message, Run } from '@sh
 import { nexus } from '../api'
 import { attempt, liveRun, tint, useAI, useUI } from '../state'
 import { CopyButton, Markdown } from './Markdown'
+import { MicButton } from './Mic'
 import { RunCard } from './RunCard'
 import { Stage } from './Stage'
 import { Dialog, Dot, Menu } from './ui'
@@ -113,6 +114,7 @@ function Composer({ conv }: { conv: Conversation }) {
           {([['manual', 'Manual', 'As IAs propõem um plano e você acompanha'], ['auto', 'Automático', `As IAs trabalham e se revisam até concluir, com limite de US$ ${settings.limits.maxCostUSD.toFixed(2)}`]] as const).map(([m, label, hint]) =>
             <button key={m} role="radio" aria-checked={conv.mode === m} title={hint} onClick={() => void attempt(() => nexus.updateConversation(conv.id, { mode: m }))}>{label}</button>)}
         </div>}
+        {(!run || team) && <MicButton onText={(t) => { setText((old) => (old.trim() ? `${old.trimEnd()} ${t}` : t)); box.current?.focus() }} />}
         {run && <button className="round stop" aria-label="Interromper" title="Interromper" onClick={() => void attempt(() => nexus.stop(conv.id))}><Square /></button>}
         {(!run || team) && <button className="round" aria-label={team ? 'Enviar orientação' : 'Enviar'} disabled={busy || (!text.trim() && !files.length) || !settings.ais.length} onClick={() => void send()}><ArrowUp /></button>}
       </div>

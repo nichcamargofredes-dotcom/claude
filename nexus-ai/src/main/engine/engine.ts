@@ -18,6 +18,8 @@ export interface EngineDeps {
   draw(ai: AIConfig, prompt: string, signal: AbortSignal): Promise<Drawing>
   saveImage(conv: Conversation, name: string, data: Buffer): Promise<GeneratedImage>
   meter: Meter
+  /** Registra o gasto no histórico. */
+  spent?(ai: AIConfig, cost: number | null, tokens: number, images: number): void
   /** Trechos relevantes do Vault, já limitados em tamanho. */
   recall(query: string, conv: Conversation): Promise<{ text: string; refs: MemoryRef[] }>
   /** Instruções permanentes escritas pela pessoa no Vault. */
@@ -335,7 +337,7 @@ export class Engine {
     try {
       const res = await this.deps.call(ai, req, (t) => { produced += t.length; onDelta(t) }, a.abort.signal)
       const cost = costOf(ai, res.usage)
-      this.charge(run, cost, res.usage.input + res.usage.cached + res.usage.cacheWrite + res.usage.output)
+      this.charge(run, ai, cost, res.usage.input + res.usage.cached + res.usage.cacheWrite + res.usage.output)
       this.deps.meter.add(ai.id, res.usage.input + res.usage.cacheWrite + res.usage.output)
       this.deps.meter.unblock(ai.id)
       return { ...res, cost }
@@ -344,7 +346,7 @@ export class Engine {
       // O provedor cobra o que já foi gerado, mesmo em chamadas interrompidas.
       if (produced) {
         const out = estimateTokens(produced)
-        this.charge(run, costOf(ai, { input: estIn, cached: 0, cacheWrite: 0, output: out, searches: 0 }), estIn + out)
+        this.charge(run, ai, costOf(ai, { input: estIn, cached: 0, cacheWrite: 0, output: out, searches: 0 }), estIn + out)
         this.deps.meter.add(ai.id, estIn + out)
       }
       throw e
@@ -372,7 +374,7 @@ export class Engine {
     try {
       const base = step.dependsOn.map((d) => run.steps.find((s) => s.id === d)?.output ?? '').filter(Boolean).map((t) => cut(t, 4000)).join('\n\n')
       const img = await this.deps.draw(ai, [step.instruction, base && `Contexto:\n${base}`, guidanceBlock(run)].filter(Boolean).join('\n\n'), a.abort.signal)
-      this.charge(run, img.cost, img.tokens)
+      this.charge(run, ai, img.cost, img.tokens, 1)
       step.image = await this.deps.saveImage(conv, run.direct ? run.goal : step.title, img.data)
       step.output = `Imagem criada: ${step.image.name}`
       return img.cost
@@ -392,7 +394,8 @@ export class Engine {
     if (e.noCredit) run.noCredit = [...new Set([...(run.noCredit ?? []), ai.catalogId])]
   }
 
-  private charge(run: Run, cost: number | null, tokens: number) {
+  private charge(run: Run, ai: AIConfig, cost: number | null, tokens: number, images = 0) {
+    this.deps.spent?.(ai, cost, tokens, images)
     run.tokens += tokens
     if (cost === null) run.costPartial = true
     else run.cost += cost

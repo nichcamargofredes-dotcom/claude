@@ -18,6 +18,8 @@ export interface CatalogEntry {
   /** Oferece pesquisa na web nativa pela própria API. */
   web: boolean
   strengths: string
+  /** Transcreve áudio pela API. */
+  voice?: boolean
   use?: AIUse
   hue?: number
   /** Modelos de imagem oferecidos pela API; o primeiro é o sugerido. */
@@ -48,6 +50,10 @@ export interface AIConfig {
 }
 /** blocked = o provedor recusou por limite ou saldo; out = limite diário da pessoa atingido. */
 export interface AIUsage { tokens: number; images: number; level: 'ok' | 'low' | 'out' | 'blocked' }
+/** Gasto de uma IA em um dia. O nome fica guardado para o caso de a IA ser removida. */
+export interface Spend { name: string; cost: number; tokens: number; images: number; /** Houve uso sem preço configurado. */ unpriced: boolean }
+export type Spending = Record<string, Record<string, Spend>>
+export interface UpdateInfo { version: string }
 export interface AIView extends AIConfig { hasKey: boolean; needsKey: boolean }
 
 export type Mode = 'manual' | 'auto'
@@ -84,6 +90,7 @@ export interface Settings {
   /** Conversas e projetos excluídos no app cuja nota continua no Vault. */
   ignoredIds: string[]
   onboarded: boolean
+  autoUpdate: boolean
 }
 
 export interface Attachment {
@@ -233,6 +240,9 @@ export interface AppState {
   secureStorage: boolean
   usage: Record<string, AIUsage>
   imports: Partial<Record<ImportSource, ImportIndex>>
+  spending: Spending
+  /** Versão nova já baixada, esperando reiniciar. */
+  update: UpdateInfo | null
 }
 
 export interface ApprovalRequest { id: string; title: string; detail: string; confirm: string; deny: string }
@@ -251,7 +261,7 @@ export interface NexusEvents {
 export interface NexusApi {
   getState(): Promise<AppState>
   finishOnboarding(): Promise<void>
-  updateSettings(patch: Partial<Pick<Settings, 'coordinatorId' | 'approvePlan' | 'limits'>>): Promise<void>
+  updateSettings(patch: Partial<Pick<Settings, 'coordinatorId' | 'approvePlan' | 'limits' | 'autoUpdate'>>): Promise<void>
 
   createConversation(projectId: string | null): Promise<Conversation>
   getConversation(id: string): Promise<Conversation | null>
@@ -273,6 +283,11 @@ export interface NexusApi {
   removeAI(id: string): Promise<void>
   testAI(draft: AIDraft): Promise<{ ms: number }>
   listModels(draft: AIDraft): Promise<string[]>
+
+  /** Recebe WAV e devolve o que foi dito. */
+  transcribe(wav: Uint8Array): Promise<string>
+  checkUpdate(): Promise<string | null>
+  installUpdate(): Promise<void>
 
   importChats(): Promise<{ source: ImportSource; chats: number; projects: number } | null>
   openImported(source: ImportSource, id: string, aiId: string): Promise<string>
@@ -303,6 +318,7 @@ export const INVOKE_CHANNELS = [
   'createConversation', 'getConversation', 'updateConversation', 'deleteConversation',
   'send', 'pause', 'resume', 'stop', 'takeOver', 'approve', 'guide', 'pickAttachments',
   'saveAI', 'removeAI', 'testAI', 'listModels',
+  'transcribe', 'checkUpdate', 'installUpdate',
   'importChats', 'openImported', 'bringProject', 'removeImport', 'detectVaults', 'chooseVault', 'connectVault', 'disconnectVault', 'listVaultFolders', 'updateVault', 'openNote', 'getImage', 'remember',
   'saveProject', 'deleteProject', 'addProjectFiles', 'removeProjectFile',
   'answerApproval', 'openExternal'

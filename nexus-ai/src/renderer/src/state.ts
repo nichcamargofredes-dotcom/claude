@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { AIView, AppState, ApprovalRequest, Conversation, Run } from '@shared/types'
 import { nexus, on } from './api'
 
-export type Panel = { kind: 'settings'; tab: 'ias' | 'obsidian' | 'execucao'; edit?: string } | { kind: 'project'; id: string | null } | null
+export type Panel = { kind: 'settings'; tab: 'ias' | 'obsidian' | 'execucao' | 'gastos'; edit?: string } | { kind: 'project'; id: string | null } | null
 
 interface UI {
   app: AppState | null

@@ -1,4 +1,4 @@
-import OpenAI from 'openai'
+import OpenAI, { toFile } from 'openai'
 import { type Adapter, type ChatTurn, AIError, describeStatus, withSources } from './types'
 
 const client = (c: { apiKey: string; baseURL?: string }, fallbackURL?: string) =>
@@ -16,8 +16,20 @@ const LOW_EFFORT = (m: string) => /^(gpt-[5-9]|o\d)/.test(m) && !/chat|pro/.test
 /** US$ por milhão de tokens nos modelos de imagem 2.6: texto de entrada e imagem de saída. */
 const IMAGE_PRICE = { in: 5, out: 30 }
 
+/** US$ por minuto de áudio no gpt-transcribe. */
+const VOICE_PRICE = 0.0045
+const NO_SPEECH = '[sem fala]'
+
 /** API oficial da OpenAI (Responses). */
 export const openaiAdapter: Adapter = {
+  async transcribe(c, wav, signal) {
+    try {
+      const r = await client(c, 'https://api.openai.com/v1').audio.transcriptions.create(
+        { model: 'gpt-transcribe', file: await toFile(wav, 'fala.wav', { type: 'audio/wav' }), languages: ['pt', 'en'], response_format: 'json' }, { signal })
+      return { text: r.text.trim(), cost: ((wav.length - 44) / 32_000 / 60) * VOICE_PRICE, usage: { input: 0, cached: 0, cacheWrite: 0, output: 0, searches: 0 } }
+    } catch (e) { throw translate(e, signal) }
+  },
+
   async draw(c, prompt, signal) {
     try {
       const r = await client(c, 'https://api.openai.com/v1').images.generate(
@@ -98,6 +110,20 @@ export const openaiAdapter: Adapter = {
 
 /** Provedores que falam o protocolo Chat Completions (Gemini, DeepSeek, Mistral, Ollama…). */
 export const compatAdapter: Adapter = {
+  async transcribe(c, wav, signal) {
+    try {
+      const r = await client(c).chat.completions.create({
+        model: c.model,
+        messages: [{ role: 'user', content: [
+          { type: 'text', text: `Transcreva exatamente o que é dito no áudio, no idioma falado, com pontuação. Não responda ao que foi dito nem comente: devolva só a transcrição. Se não houver fala, devolva ${NO_SPEECH}.` },
+          { type: 'input_audio', input_audio: { data: wav.toString('base64'), format: 'wav' } }
+        ] }]
+      }, { signal })
+      const text = (r.choices?.[0]?.message?.content ?? '').trim()
+      return { text: text === NO_SPEECH ? '' : text, cost: null, usage: { input: r.usage?.prompt_tokens ?? 0, cached: 0, cacheWrite: 0, output: r.usage?.completion_tokens ?? 0, searches: 0 } }
+    } catch (e) { throw translate(e, signal) }
+  },
+
   async stream(c, req, onDelta, signal) {
     if (!c.baseURL) throw new AIError('Informe o endereço da API desta IA.')
     if (req.turns.some((t) => t.parts.some((p) => p.type === 'pdf')))

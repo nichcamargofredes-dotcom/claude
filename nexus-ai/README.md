@@ -56,6 +56,13 @@ Na barra lateral, **Nexus** reúne os projetos e as conversas feitos aqui, com o
 - Projetos do Claude vêm com instruções e documentos. As conversas aparecem soltas quando a exportação não informa o projeto delas; a do ChatGPT não informa o nome dos projetos.
 - Ficam neste computador. Só vai para o Obsidian o que você continuar.
 
+## Falar, gastos e atualizações
+
+- **Falar:** o microfone ao lado do botão de enviar grava até 3 minutos e escreve o que você disse, para conferir antes de enviar. Usa o Gemini ou, se ele não estiver conectado, o ChatGPT (cerca de US$ 0,005 por minuto). O áudio não é guardado pelo NEXUS.
+- **Gastos:** a carteira na barra lateral mostra quanto cada IA custou no dia e no mês. É uma estimativa local; vale a cobrança do provedor. Defina o preço de cada IA em *Uso, limites e preços*.
+- **Atualizações:** o programa instalado procura versões novas, baixa em segundo plano e instala ao fechar, ou na hora pelo aviso na barra lateral. Dá para desligar em Configurações → Execução.
+- O instalador ainda não tem assinatura digital, por isso o Windows avisa na primeira instalação.
+
 ## Quem faz o quê, e quanto gasta
 
 - **Escolha automática.** O NEXUS compara o assunto com os pontos fortes de cada IA. Em cada etapa ele mostra a IA escolhida e, quando há, o motivo.

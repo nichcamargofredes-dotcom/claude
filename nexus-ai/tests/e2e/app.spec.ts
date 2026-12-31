@@ -9,6 +9,8 @@ import { mockAPI } from '../mock-api'
 const step = (id: string, titulo: string, ia: string, depende: string[], tipo: string) => ({ id, titulo, instrucao: titulo, ia, depende, tipo, web: false })
 const PLAN = [step('a', 'Pesquisar o mercado', 'ia1', [], 'pesquisa'), step('b', 'Analisar concorrentes', 'ia2', [], 'analise'), step('c', 'Escrever a estratégia', 'ia2', ['a', 'b'], 'criacao')]
 let review = 0
+// O Chromium toca um bipe no lugar do microfone.
+const FAKE_MIC = ['--use-fake-device-for-media-stream']
 let slow = false
 const shot = async (p: Page, name: string) => { if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) }) }
 
@@ -30,7 +32,7 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   const launch = async (): Promise<[ElectronApplication, Page]> => {
     const app = await _electron.launch({
       // NEXUS_EXE aponta para o programa instalado; sem ela, testa a versão compilada na pasta.
-      ...(process.env.NEXUS_EXE ? { executablePath: process.env.NEXUS_EXE, args: [] } : { args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), '.'] }), env: { ...process.env, NEXUS_DATA_DIR: path.join(base, 'dados') } as Record<string, string> })
+      ...(process.env.NEXUS_EXE ? { executablePath: process.env.NEXUS_EXE, args: FAKE_MIC } : { args: [...FAKE_MIC, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '.'] }), env: { ...process.env, NEXUS_DATA_DIR: path.join(base, 'dados') } as Record<string, string> })
     const p = await app.firstWindow()
     p.on('pageerror', (e) => errors.push(String(e)))
     p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
@@ -158,6 +160,27 @@ test('do primeiro uso ao trabalho em equipe registrado no Obsidian', async () =>
   await expect(p.getByText('Olá! Como posso ajudar?')).toBeVisible()
   const sys = JSON.stringify(api.seen.at(-1)!.body)
   expect(sys).toContain('INSTRUCAO_DO_PROJETO'); expect(sys).toContain('camiseta;90')
+
+  // Falar em vez de digitar
+  await input.fill('Já escrito.')
+  await p.getByRole('button', { name: 'Falar', exact: true }).click()
+  await expect(p.getByText('0:02')).toBeVisible()
+  await shot(p, '9a-voz')
+  await p.getByRole('button', { name: 'Concluir gravação' }).click()
+  await expect(input).toHaveValue('Já escrito. Texto que eu falei.')
+  expect(api.seen.at(-1)!.body.form).toMatch(/RIFF[\s\S]{4}WAVEfmt/)
+  await p.getByRole('button', { name: 'Falar', exact: true }).click()
+  await p.getByRole('button', { name: 'Cancelar gravação' }).click()
+  await expect(input).toHaveValue('Já escrito. Texto que eu falei.')
+  expect(await p.evaluate(() => navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'liberou', (e) => e.name))).toBe('NotAllowedError')
+
+  // Painel de gastos
+  await p.getByRole('button', { name: 'Gastos' }).click()
+  await expect(p.getByRole('heading', { name: 'Por IA neste mês' })).toBeVisible()
+  await expect(p.locator('.spend li')).toHaveCount(2)
+  await p.locator('.day').last().hover()
+  await shot(p, '9e-gastos')
+  await p.getByRole('button', { name: 'Fechar' }).click()
 
   // Conversas e projetos do Claude trazidos pelo arquivo de exportação oficial
   await fs.writeFile(path.join(base, 'claude.zip'), zip(claudeExport()))

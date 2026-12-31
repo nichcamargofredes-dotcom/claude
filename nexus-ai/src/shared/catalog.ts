@@ -7,7 +7,7 @@ import type { AIConfig, CatalogEntry } from './types'
  */
 export const CATALOG: CatalogEntry[] = [
   {
-    id: 'openai', keyUrl: 'https://platform.openai.com/api-keys', billingUrl: 'https://platform.openai.com/settings/organization/billing/overview', name: 'ChatGPT', adapter: 'openai', needsKey: true, keyHint: 'sk-…', web: true,
+    id: 'openai', voice: true, keyUrl: 'https://platform.openai.com/api-keys', billingUrl: 'https://platform.openai.com/settings/organization/billing/overview', name: 'ChatGPT', adapter: 'openai', needsKey: true, keyHint: 'sk-…', web: true,
     strengths: 'escrita, conversa, resumos, pesquisa na web, organização', use: 'livre', hue: 150, images: ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'],
     models: [
       { id: 'gpt-6.2-sol', priceIn: 2, priceOut: 10 },
@@ -25,7 +25,7 @@ export const CATALOG: CatalogEntry[] = [
     ]
   },
   {
-    id: 'gemini', keyUrl: 'https://aistudio.google.com/apikey', name: 'Gemini', adapter: 'compat', needsKey: true, web: false, models: [],
+    id: 'gemini', voice: true, keyUrl: 'https://aistudio.google.com/apikey', name: 'Gemini', adapter: 'compat', needsKey: true, web: false, models: [],
     baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
     strengths: 'documentos longos, imagens, síntese'
   },
