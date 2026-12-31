@@ -1,7 +1,7 @@
 {
   "name": "nexus-ai",
   "productName": "NEXUS AI",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Várias inteligências artificiais trabalhando juntas, com a memória no seu Obsidian.",
   "author": "NEXUS AI",
   "private": true,

@@ -7,14 +7,14 @@ import { nexus } from '../api'
 import { attempt, tint, useUI } from '../state'
 import { norm } from './Sidebar'
 import { Glyph } from './Stage'
-import { Dialog, Mark } from './ui'
+import { Dialog } from './ui'
 
 const sourceOf = (a: AIView): ImportSource | null => (a.catalogId === 'openai' || a.catalogId === 'anthropic' ? a.catalogId : null)
 const openChat = (s: ImportSource, id: string, ai: string) => void attempt(async () => useUI.getState().open(await nexus.openImported(s, id, ai)))
 const PAGE = 5
 
-function useMore<T>(items: T[]) {
-  const [n, setN] = useState(PAGE)
+export function useMore<T>(items: T[], first = PAGE) {
+  const [n, setN] = useState(first)
   const left = items.length - n
   return { shown: items.slice(0, n), more: left > 0 && <button className="item more-items" onClick={() => setN(n + (n < 20 ? 10 : 30))}>Mostrar mais ({left})</button> }
 }
@@ -54,7 +54,7 @@ function AIGroup({ ai }: { ai: AIView }) {
 export function AIGroups() {
   const ais = useUI((s) => s.app!.settings.ais).filter((a) => a.enabled)
   if (!ais.length) return null
-  return <section aria-label="Conversas por IA"><h2 className="with-mark"><Mark size={14} />Nexus</h2>{ais.map((a) => <AIGroup key={a.id} ai={a} />)}</section>
+  return <section aria-label="Conversas por IA"><h2>Suas IAs</h2>{ais.map((a) => <AIGroup key={a.id} ai={a} />)}</section>
 }
 
 /** A busca da barra lateral também alcança o que foi trazido e ainda não foi aberto. */

@@ -51,7 +51,7 @@ NEXUS AI/
 
 ## Conversas que você já tem no ChatGPT e no Claude
 
-Na barra lateral, em **Nexus**, cada IA conectada mostra as conversas em que participou. Em **Trazer do Claude** ou **Trazer do ChatGPT** você escolhe o arquivo de exportação oficial (.zip) e as conversas antigas aparecem ali para continuar. Os provedores não oferecem acesso direto à conta, então a lista não se atualiza sozinha: exporte de novo quando quiser.
+Na barra lateral, **Nexus** reúne os projetos e as conversas feitos aqui, com o mais recente no topo. Em **Suas IAs**, cada IA conectada mostra as conversas em que participou. Em **Trazer do Claude** ou **Trazer do ChatGPT** você escolhe o arquivo de exportação oficial (.zip) e as conversas antigas aparecem ali para continuar. Os provedores não oferecem acesso direto à conta, então a lista não se atualiza sozinha: exporte de novo quando quiser.
 
 - Projetos do Claude vêm com instruções e documentos. As conversas aparecem soltas quando a exportação não informa o projeto delas; a do ChatGPT não informa o nome dos projetos.
 - Ficam neste computador. Só vai para o Obsidian o que você continuar.

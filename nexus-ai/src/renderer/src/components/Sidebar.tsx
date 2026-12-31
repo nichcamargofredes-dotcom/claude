@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, FolderPlus, PanelLeft, Pencil, Search, Settings2, SquarePen } from 'lucide-react'
 import type { ConversationSummary, Project } from '@shared/types'
 import { useUI } from '../state'
-import { AIGroups, ImportedHits } from './AIGroups'
+import { AIGroups, ImportedHits, useMore } from './AIGroups'
 import { Mark } from './ui'
 
 const Item = ({ c }: { c: ConversationSummary }) => {
@@ -23,16 +23,34 @@ function ProjectGroup({ p, items }: { p: Project; items: ConversationSummary[] }
 }
 
 export const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const DAY = 864e5
-const group = (at: number) => { const start = new Date().setHours(0, 0, 0, 0); return at >= start ? 'Hoje' : at >= start - DAY ? 'Ontem' : at >= start - 7 * DAY ? 'Últimos 7 dias' : 'Anteriores' }
+
+/** Tudo o que foi feito no NEXUS: projetos e conversas, com o que foi mexido por último no topo. */
+function NexusGroup() {
+  const { conversations, projects } = useUI((s) => s.app!)
+  const [open, setOpen] = useState(true)
+  const byProject = new Map(projects.map((p) => [p.id, conversations.filter((c) => c.projectId === p.id)]))
+  const touched = (p: Project) => Math.max(p.createdAt, ...byProject.get(p.id)!.map((c) => c.updatedAt))
+  const folders = useMore([...projects].sort((a, b) => touched(b) - touched(a)))
+  const recent = useMore([...conversations].sort((a, b) => b.updatedAt - a.updatedAt), 8)
+  return <section aria-label="Feito no Nexus" className="nexus-group">
+    <div className="row"><button className="item ai-item" aria-expanded={open} onClick={() => setOpen(!open)}><span className="mini-ball"><Mark size={13} /></span><span className="grow">Nexus</span><ChevronRight className="tw" /></button>
+      <button className="icon small" aria-label="Novo projeto" title="Novo projeto" onClick={() => useUI.getState().show({ kind: 'project', id: null })}><FolderPlus /></button></div>
+    {open && <div className="nest">
+      <h2>Projetos</h2>
+      {folders.shown.map((p) => <ProjectGroup key={p.id} p={p} items={byProject.get(p.id)!} />)}{folders.more}
+      {!projects.length && <small>Nenhum projeto ainda</small>}
+      <h2>Recentes</h2>
+      {recent.shown.map((c) => <Item c={c} key={c.id} />)}{recent.more}
+      {!conversations.length && <small>Nenhuma conversa ainda</small>}
+    </div>}
+  </section>
+}
 
 export function Sidebar({ onHide }: { onHide(): void }) {
-  const { conversations, projects, vault } = useUI((s) => s.app!)
+  const { conversations, vault } = useUI((s) => s.app!)
   const { show, fresh } = useUI.getState()
   const [q, setQ] = useState('')
   const found = conversations.filter((c) => !q || norm(c.title).includes(norm(q)))
-  const known = new Set(projects.map((p) => p.id))
-  const loose = q ? found : found.filter((c) => !c.projectId || !known.has(c.projectId))
   const status = !vault.path ? 'Conectar ao Obsidian' : vault.error ? 'Obsidian: verificar' : vault.pending ? 'Salvando no Obsidian' : vault.indexing ? 'Lendo o Vault' : vault.name
 
   return (
@@ -41,10 +59,9 @@ export function Sidebar({ onHide }: { onHide(): void }) {
       <button className="item new" onClick={() => void fresh()}><SquarePen />Nova conversa</button>
       <label className="find"><Search /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar conversas" aria-label="Buscar conversas" /></label>
       <div className="scroller">
-        {!q && <><AIGroups /><div className="row head"><h2>Projetos</h2><button className="icon small" aria-label="Novo projeto" title="Novo projeto" onClick={() => show({ kind: 'project', id: null })}><FolderPlus /></button></div>
-          {projects.map((p) => <ProjectGroup key={p.id} p={p} items={conversations.filter((c) => c.projectId === p.id)} />)}</>}
-        {loose.map((c, i) => <div key={c.id}>{!q && (i === 0 || group(loose[i - 1].updatedAt) !== group(c.updatedAt)) && <h2>{group(c.updatedAt)}</h2>}<Item c={c} /></div>)}
-        {q && <ImportedHits q={norm(q)} none={!loose.length} />}
+        {!q && <><NexusGroup /><AIGroups /></>}
+        {q && found.map((c) => <Item c={c} key={c.id} />)}
+        {q && <ImportedHits q={norm(q)} none={!found.length} />}
       </div>
       <footer>
         <button className="item" title={vault.error ?? vault.path ?? ''} onClick={() => show({ kind: 'settings', tab: 'obsidian' })}>

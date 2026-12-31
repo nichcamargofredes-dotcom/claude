@@ -138,6 +138,6 @@ dialog { border: 0; padding: 0; background: none; color: inherit; width: min(600
 
 .more { border-top: 1px solid var(--line2); padding-top: 10px; margin-bottom: 8px; } .more summary { cursor: pointer; font-size: 14.5px; font-weight: 500; padding: 3px 0; border-radius: 6px; } .more[open] summary { margin-bottom: 12px; }
 .links { display: flex; flex-wrap: wrap; gap: 4px; margin: -8px 0 14px -9px; } .links small { padding: 0 9px; width: 100%; } .reason { white-space: pre-line; }
-.with-mark { display: flex; align-items: center; gap: 7px; } .ai-item { display: flex; align-items: center; gap: 9px; color: var(--ink); } .ai-item .tw { margin: 0; color: var(--faint); }
+.nexus-group { --c: var(--blue); } .ai-item { display: flex; align-items: center; gap: 9px; color: var(--ink); } .ai-item .tw { margin: 0; color: var(--faint); }
 .mini-ball { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); box-shadow: 0 0 9px -2px var(--c); } .mini-ball svg { width: 15px; height: 15px; }
 .fold { width: 14px !important; height: 14px !important; margin: 0 7px -2px 0; } .more-items, .bring { color: var(--blue) !important; font-size: 13.5px; } .how { margin: 10px 0; padding-left: 20px; } .how li { margin: 4px 0; }
