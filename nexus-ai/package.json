@@ -1,0 +1,43 @@
+{
+  "name": "nexus-ai",
+  "productName": "NEXUS AI",
+  "version": "0.1.0",
+  "description": "Várias inteligências artificiais trabalhando juntas, com a memória no seu Obsidian.",
+  "author": "NEXUS AI",
+  "private": true,
+  "type": "module",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "npm run build && playwright test",
+    "dist": "npm run build && electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "@fontsource-variable/onest": "^6.0.2",
+    "@playwright/test": "1.66",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "lucide-react": "^1.98.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "zustand": "^5.1.1"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "minisearch": "^7.3.0",
+    "openai": "^7.83.0"
+  }
+}

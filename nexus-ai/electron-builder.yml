@@ -1,0 +1,18 @@
+appId: ai.nexus.desktop
+productName: NEXUS AI
+directories: { output: release, buildResources: build }
+files: [out/**, build/icon.png, package.json]
+electronLanguages: [pt-BR, en-US]
+npmRebuild: false
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: build/icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  language: "1046"
+  installerLanguages: [pt_BR]
+  artifactName: NEXUS-AI-Setup-${version}.exe
+  shortcutName: NEXUS AI
+  deleteAppDataOnUninstall: false

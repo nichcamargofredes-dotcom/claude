@@ -1,0 +1,38 @@
+name: NEXUS AI (Windows)
+on:
+  push:
+    paths: ['nexus-ai/**', '.github/workflows/nexus-ai.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: nexus-ai
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: nexus-ai/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist
+      - name: Instalar o programa gerado
+        run: |
+          $setup = (Get-ChildItem release/NEXUS-AI-Setup-*.exe)[0].FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\nexus-ai\NEXUS AI.exe"
+          if (!(Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'NEXUS AI.exe')[0].FullName }
+          "NEXUS_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Testar o programa instalado
+        run: npx playwright test --trace off
+        env: { SHOTS: '${{ github.workspace }}/nexus-ai/telas' }
+      - uses: actions/upload-artifact@v4
+        with: { name: NEXUS-AI-instalador, path: nexus-ai/release/NEXUS-AI-Setup-*.exe, if-no-files-found: error, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: telas, path: nexus-ai/telas, if-no-files-found: ignore }

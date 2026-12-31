@@ -1,0 +1,98 @@
+import { useEffect, useState } from 'react'
+import { Check, Loader, Plus } from 'lucide-react'
+import { HUES } from '@shared/catalog'
+import type { AIConfig, AIView, CatalogEntry } from '@shared/types'
+import { nexus } from '../api'
+import { attempt, tint, useUI } from '../state'
+import { Dot, Field, Toggle } from './ui'
+
+const strip = ({ hasKey: _h, needsKey: _n, ...c }: AIView): AIConfig => c
+
+function draftFor(e: CatalogEntry, existing: AIView[]): AIConfig {
+  const m = e.models[0]
+  const same = existing.filter((a) => a.catalogId === e.id).length
+  return {
+    id: crypto.randomUUID().replace(/-/g, '').slice(0, 12), catalogId: e.id, name: e.name + (same ? ` ${same + 1}` : ''), model: m?.id ?? '', enabled: true,
+    hue: HUES[existing.length % HUES.length], web: e.web, strengths: e.strengths, priceIn: m?.priceIn ?? (e.id === 'ollama' ? 0 : null), priceOut: m?.priceOut ?? (e.id === 'ollama' ? 0 : null)
+  }
+}
+
+export function AIForm({ initial, onDone, onCancel }: { initial: AIView | null; onDone(): void; onCancel(): void }) {
+  const { catalog, settings, secureStorage } = useUI((s) => s.app!)
+  const [c, setC] = useState<AIConfig | null>(initial ? strip(initial) : null)
+  const [key, setKey] = useState('')
+  const [models, setModels] = useState<string[]>([])
+  const [test, setTest] = useState<{ state: 'idle' | 'busy' | 'ok' | 'bad'; text?: string }>({ state: 'idle' })
+  const [more, setMore] = useState(false)
+  const entry = catalog.find((e) => e.id === c?.catalogId)
+  const ready = !!c && !!entry && (!entry.needsKey || !!key.trim() || !!initial?.hasKey) && (entry.id !== 'custom' || !!c.baseURL)
+
+  // Com a chave em mãos, a lista de modelos vem do próprio provedor.
+  useEffect(() => {
+    if (!c || !ready) return
+    const t = setTimeout(() => { nexus.listModels({ config: c, key }).then(setModels, () => setModels([])) }, 600)
+    return () => clearTimeout(t)
+  }, [key, c?.catalogId, c?.baseURL, ready])
+
+  if (!c || !entry) return <>
+    <div className="providers">{catalog.map((e) => <button key={e.id} onClick={() => { setC(draftFor(e, settings.ais)); setMore(e.id === 'custom') }}><b>{e.name}</b><small>{e.id === 'custom' ? 'Qualquer API compatível com a da OpenAI' : e.strengths}</small></button>)}</div>
+    <div className="actions"><button className="quiet" onClick={onCancel}>Voltar</button></div>
+  </>
+
+  const patch = (p: Partial<AIConfig>) => { setC({ ...c, ...p }); setTest({ state: 'idle' }) }
+  const setModel = (model: string) => {
+    const known = entry.models.find((m) => m.id === model)
+    patch({ model, ...(known ? { priceIn: known.priceIn, priceOut: known.priceOut } : c.model !== model && entry.id !== 'ollama' ? { priceIn: null, priceOut: null } : {}) })
+  }
+  const options = [...new Set([...entry.models.map((m) => m.id), ...models])]
+  const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')))
+  const runTest = async () => {
+    setTest({ state: 'busy' })
+    try { const r = await nexus.testAI({ config: c, key }); setTest({ state: 'ok', text: `Funcionando. Respondeu em ${(r.ms / 1000).toFixed(1).replace('.', ',')} s.` }) } catch (e) { setTest({ state: 'bad', text: (e as Error).message }) }
+  }
+
+  return <form onSubmit={(e) => { e.preventDefault(); void attempt(() => nexus.saveAI({ config: c, key })).then((ok) => ok && onDone()) }}>
+    <Field label="Nome"><input value={c.name} onChange={(e) => patch({ name: e.target.value })} required maxLength={40} /></Field>
+    {(entry.id === 'custom' || c.baseURL || more) && <Field label="Endereço da API" hint={entry.id === 'custom' ? 'Exemplo: https://api.provedor.com/v1' : `Deixe vazio para usar o endereço oficial.`}>
+      <input value={c.baseURL ?? ''} onChange={(e) => patch({ baseURL: e.target.value })} placeholder={entry.baseURL ?? ''} required={entry.id === 'custom'} spellCheck={false} /></Field>}
+    <Field label={entry.needsKey ? 'Chave de API' : 'Chave de API (opcional)'} hint={secureStorage ? 'Fica cifrada pelo Windows neste computador. Não vai para o Obsidian.' : 'Este sistema não oferece armazenamento seguro: a chave será esquecida ao fechar o app.'}>
+      <input type="password" value={key} onChange={(e) => { setKey(e.target.value); setTest({ state: 'idle' }) }} placeholder={initial?.hasKey ? 'Chave salva. Cole outra para trocar.' : entry.keyHint ?? ''} autoComplete="off" spellCheck={false} /></Field>
+    <Field label="Modelo" hint={models.length ? `${models.length} modelos disponíveis na sua conta` : ready ? undefined : 'A lista completa aparece depois de informar a chave.'}>
+      <input list="modelos" value={c.model} onChange={(e) => setModel(e.target.value)} required spellCheck={false} placeholder="Escolha ou digite" />
+      <datalist id="modelos">{options.map((m) => <option key={m} value={m} />)}</datalist></Field>
+    <Field label="Pontos fortes" hint="O NEXUS usa isto para decidir quem faz cada etapa."><input value={c.strengths} onChange={(e) => patch({ strengths: e.target.value })} /></Field>
+    <div className="pair">
+      <Field label="Preço de entrada"><input inputMode="decimal" defaultValue={c.priceIn ?? ''} key={`i${c.model}`} onChange={(e) => patch({ priceIn: num(e.target.value) })} placeholder="US$ por milhão" /></Field>
+      <Field label="Preço de saída"><input inputMode="decimal" defaultValue={c.priceOut ?? ''} key={`o${c.model}`} onChange={(e) => patch({ priceOut: num(e.target.value) })} placeholder="US$ por milhão" /></Field>
+    </div>
+    <small className={c.priceIn === null || c.priceOut === null ? 'warn' : ''}>{c.priceIn === null || c.priceOut === null
+      ? 'Sem os preços, o limite de orçamento não vale para esta IA. Os limites de etapas e de tempo continuam valendo.'
+      : 'Em US$ por milhão de tokens. Usado para calcular gastos e respeitar o orçamento; confira na página do provedor.'}</small>
+    {entry.web && <Toggle on={c.web} onChange={(web) => patch({ web })} label="Pesquisar na web" hint="Usa a pesquisa oficial do provedor, cobrada à parte." />}
+    {!more && entry.id !== 'custom' && !c.baseURL && <button type="button" className="text" onClick={() => setMore(true)}>Usar outro endereço de API</button>}
+    {test.text && <p className={`result ${test.state}`} role="status">{test.text}</p>}
+    <div className="actions">
+      <button type="button" className="quiet" onClick={onCancel}>Cancelar</button><span className="grow" />
+      <button type="button" className="quiet" disabled={!ready || !c.model || test.state === 'busy'} onClick={() => void runTest()}>{test.state === 'busy' ? <Loader className="spin" /> : test.state === 'ok' ? <Check /> : null}Testar conexão</button>
+      <button className="primary" disabled={!ready || !c.model}>Salvar</button>
+    </div>
+  </form>
+}
+
+export function AIsPane({ edit, setEdit }: { edit?: string; setEdit(id?: string): void }) {
+  const { settings } = useUI((s) => s.app!)
+  const [removing, setRemoving] = useState<string | null>(null)
+  if (edit) return <AIForm key={edit} initial={settings.ais.find((a) => a.id === edit) ?? null} onDone={() => setEdit()} onCancel={() => setEdit()} />
+  return <>
+    {settings.ais.map((a) => <div className="airow" key={a.id} style={{ '--c': tint(a) } as React.CSSProperties}>
+      <Dot ai={a} on={a.enabled} />
+      <div><b>{a.name}</b><small>{a.model}{a.needsKey && !a.hasKey && ' · falta a chave'}</small></div>
+      {removing === a.id
+        ? <><button className="quiet" onClick={() => setRemoving(null)}>Manter</button><button className="quiet bad" onClick={() => void attempt(() => nexus.removeAI(a.id))}>Remover {a.name}</button></>
+        : <><button className="quiet" onClick={() => setEdit(a.id)}>Editar</button><button className="quiet" onClick={() => setRemoving(a.id)}>Remover</button>
+          <input type="checkbox" role="switch" aria-label={`${a.name} ativa`} checked={a.enabled} onChange={(e) => void attempt(() => nexus.saveAI({ config: { ...strip(a), enabled: e.target.checked } }))} /></>}
+    </div>)}
+    {!settings.ais.length && <p className="lead">Conecte pelo menos uma IA. Com duas ou mais, elas passam a dividir o trabalho e revisar umas às outras.</p>}
+    <button className="add" onClick={() => setEdit('new')}><Plus />Adicionar IA</button>
+  </>
+}

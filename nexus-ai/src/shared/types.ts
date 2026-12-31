@@ -1,0 +1,269 @@
+export type AdapterKind = 'openai' | 'anthropic' | 'compat'
+
+export interface CatalogModel { id: string; priceIn: number; priceOut: number }
+
+export interface CatalogEntry {
+  id: string
+  name: string
+  adapter: AdapterKind
+  baseURL?: string
+  needsKey: boolean
+  keyHint?: string
+  /** Oferece pesquisa na web nativa pela própria API. */
+  web: boolean
+  strengths: string
+  models: CatalogModel[]
+}
+
+/** Uma IA conectada. A chave nunca faz parte deste objeto. */
+export interface AIConfig {
+  id: string
+  catalogId: string
+  name: string
+  model: string
+  enabled: boolean
+  hue: number
+  baseURL?: string
+  web: boolean
+  strengths: string
+  /** US$ por milhão de tokens; null = desconhecido. */
+  priceIn: number | null
+  priceOut: number | null
+}
+export interface AIView extends AIConfig { hasKey: boolean; needsKey: boolean }
+
+export type Mode = 'manual' | 'auto'
+
+export interface Limits {
+  maxSteps: number
+  maxCycles: number
+  maxCostUSD: number
+  maxMinutes: number
+  maxParallel: number
+}
+
+export interface AutosaveOptions {
+  conversas: boolean
+  tarefas: boolean
+  pesquisas: boolean
+  resultados: boolean
+  memoria: boolean
+}
+
+export interface VaultSettings {
+  path: string | null
+  /** Pastas de primeiro nível liberadas para leitura. "" = notas soltas na raiz. */
+  readFolders: string[]
+  autosave: AutosaveOptions
+}
+
+export interface Settings {
+  ais: AIConfig[]
+  coordinatorId: string | null
+  approvePlan: boolean
+  limits: Limits
+  vault: VaultSettings
+  /** Conversas e projetos excluídos no app cuja nota continua no Vault. */
+  ignoredIds: string[]
+  onboarded: boolean
+}
+
+export interface Attachment {
+  id: string
+  name: string
+  kind: 'text' | 'image' | 'pdf'
+  mime: string
+  size: number
+}
+
+export interface MemoryRef { path: string; title: string }
+export interface SavedFile { name: string; path: string }
+export interface Usage { input: number; cached: number; cacheWrite: number; output: number; searches: number }
+
+export interface Message {
+  id: string
+  role: 'user' | 'ai'
+  content: string
+  at: number
+  attachments?: Attachment[]
+  aiId?: string
+  aiName?: string
+  model?: string
+  runId?: string
+  memory?: MemoryRef[]
+  files?: SavedFile[]
+  memorized?: string[]
+}
+
+export type StepKind = 'pesquisa' | 'analise' | 'criacao' | 'revisao' | 'correcao' | 'sintese'
+export type StepStatus = 'pending' | 'running' | 'done' | 'error' | 'skipped'
+
+export interface Step {
+  id: string
+  title: string
+  instruction: string
+  aiId: string
+  dependsOn: string[]
+  kind: StepKind
+  web: boolean
+  status: StepStatus
+  output: string
+  cycle: number
+  note?: string
+  error?: string
+  cost?: number
+  startedAt?: number
+  endedAt?: number
+}
+
+export type RunStatus =
+  | 'planning' | 'awaiting' | 'running' | 'paused' | 'reviewing' | 'done' | 'stopped' | 'limit' | 'error'
+
+export interface Review { cycle: number; aiId: string; done: boolean; verdict: string; issues: string[] }
+
+export interface Run {
+  id: string
+  goalMessageId: string
+  goal: string
+  mode: Mode
+  /** Resposta simples de uma única IA, sem plano visível. */
+  direct: boolean
+  participants: string[]
+  status: RunStatus
+  steps: Step[]
+  reviews: Review[]
+  guidance: string[]
+  cycle: number
+  cost: number
+  /** Alguma IA usada não tem preço configurado; o custo é parcial. */
+  costPartial: boolean
+  tokens: number
+  calls: number
+  stepsRun: number
+  startedAt: number
+  endedAt?: number
+  activeMs: number
+  /** Consumo já liberado por retomadas anteriores. */
+  base: { cost: number; steps: number; cycles: number; ms: number }
+  reason?: string
+}
+
+export interface Conversation {
+  id: string
+  title: string
+  objective: string
+  projectId: string | null
+  createdAt: number
+  updatedAt: number
+  mode: Mode
+  /** null = o NEXUS escolhe. */
+  participants: string[] | null
+  messages: Message[]
+  runs: Record<string, Run>
+  vaultPath?: string
+  /** Impressão digital de cada mensagem como foi gravada na nota do Vault. */
+  synced: Record<string, string>
+}
+export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'projectId' | 'updatedAt'>
+
+export interface ProjectFile { id: string; name: string; size: number; vaultPath?: string }
+export interface Project {
+  id: string
+  name: string
+  description: string
+  instructions: string
+  createdAt: number
+  files: ProjectFile[]
+  vaultPath?: string
+}
+
+export interface VaultStatus {
+  connected: boolean
+  path: string | null
+  name: string | null
+  indexed: number
+  indexing: boolean
+  pending: number
+  error: string | null
+}
+export interface VaultCandidate { path: string; name: string; open: boolean }
+export interface VaultTest { ok: boolean; isVault: boolean; steps: { label: string; ok: boolean; detail?: string }[] }
+
+export interface AppState {
+  version: string
+  settings: Omit<Settings, 'ais'> & { ais: AIView[] }
+  catalog: CatalogEntry[]
+  conversations: ConversationSummary[]
+  projects: Project[]
+  vault: VaultStatus
+  secureStorage: boolean
+}
+
+export interface ApprovalRequest { id: string; title: string; detail: string; confirm: string; deny: string }
+
+export interface AIDraft { config: AIConfig; key?: string }
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
+
+export interface NexusEvents {
+  state: Partial<AppState>
+  conversation: Conversation
+  delta: { convId: string; runId: string; stepId: string; text: string }
+  approval: ApprovalRequest
+  approvalClosed: { id: string }
+}
+
+export interface NexusApi {
+  getState(): Promise<AppState>
+  finishOnboarding(): Promise<void>
+  updateSettings(patch: Partial<Pick<Settings, 'coordinatorId' | 'approvePlan' | 'limits'>>): Promise<void>
+
+  createConversation(projectId: string | null): Promise<Conversation>
+  getConversation(id: string): Promise<Conversation | null>
+  updateConversation(id: string, patch: Partial<Pick<Conversation, 'title' | 'mode' | 'participants' | 'projectId'>>): Promise<void>
+  deleteConversation(id: string, trashNote: boolean): Promise<void>
+
+  send(convId: string, text: string, attachments: Attachment[]): Promise<void>
+  pause(convId: string): Promise<void>
+  resume(convId: string, runId: string): Promise<void>
+  stop(convId: string): Promise<void>
+  takeOver(convId: string): Promise<void>
+  approve(convId: string, runId: string, steps: Step[]): Promise<void>
+  guide(convId: string, text: string): Promise<void>
+
+  pickAttachments(): Promise<Attachment[]>
+  attachFiles(files: File[]): Promise<Attachment[]>
+
+  saveAI(draft: AIDraft): Promise<void>
+  removeAI(id: string): Promise<void>
+  testAI(draft: AIDraft): Promise<{ ms: number }>
+  listModels(draft: AIDraft): Promise<string[]>
+
+  detectVaults(): Promise<VaultCandidate[]>
+  chooseVault(): Promise<string | null>
+  connectVault(path: string): Promise<VaultTest>
+  disconnectVault(): Promise<void>
+  listVaultFolders(): Promise<string[]>
+  updateVault(patch: Partial<Omit<VaultSettings, 'path'>>): Promise<void>
+  openNote(path: string): Promise<void>
+  remember(convId: string, text: string): Promise<void>
+
+  saveProject(p: Pick<Project, 'id' | 'name' | 'description' | 'instructions'>): Promise<Project>
+  deleteProject(id: string): Promise<void>
+  addProjectFiles(id: string): Promise<void>
+  removeProjectFile(id: string, fileId: string): Promise<void>
+
+  answerApproval(id: string, yes: boolean): Promise<void>
+  openExternal(url: string): Promise<void>
+}
+
+export const INVOKE_CHANNELS = [
+  'getState', 'finishOnboarding', 'updateSettings',
+  'createConversation', 'getConversation', 'updateConversation', 'deleteConversation',
+  'send', 'pause', 'resume', 'stop', 'takeOver', 'approve', 'guide', 'pickAttachments',
+  'saveAI', 'removeAI', 'testAI', 'listModels',
+  'detectVaults', 'chooseVault', 'connectVault', 'disconnectVault', 'listVaultFolders', 'updateVault', 'openNote', 'remember',
+  'saveProject', 'deleteProject', 'addProjectFiles', 'removeProjectFile',
+  'answerApproval', 'openExternal'
+] as const satisfies readonly (keyof NexusApi)[]
+
+export const EVENT_CHANNELS = ['state', 'conversation', 'delta', 'approval', 'approvalClosed'] as const satisfies readonly (keyof NexusEvents)[]

@@ -1,0 +1,44 @@
+import type { AdapterKind, AIConfig } from '@shared/types'
+import { catalogOf } from '@shared/catalog'
+import { anthropicAdapter } from './anthropic'
+import { compatAdapter, openaiAdapter } from './openai'
+import { type Adapter, type ChatRequest, type ChatResult, AIError } from './types'
+
+const ADAPTERS: Record<AdapterKind, Adapter> = {
+  openai: openaiAdapter, anthropic: anthropicAdapter, compat: compatAdapter
+}
+
+const resolve = (ai: AIConfig, key: string | null) => {
+  const entry = catalogOf(ai.catalogId)
+  if (entry.needsKey && !key) throw new AIError(`Falta a chave de API de ${ai.name}.`)
+  return {
+    adapter: ADAPTERS[entry.adapter],
+    conn: {
+      apiKey: key ?? '', baseURL: ai.baseURL || entry.baseURL, model: ai.model,
+      usageOption: entry.id !== 'mistral'
+    }
+  }
+}
+
+export async function callAI(
+  ai: AIConfig, key: string | null, req: ChatRequest, onDelta: (t: string) => void, signal: AbortSignal
+): Promise<ChatResult> {
+  const { adapter, conn } = resolve(ai, key)
+  return adapter.stream(conn, req, onDelta, signal)
+}
+
+export const listModels = async (ai: AIConfig, key: string | null): Promise<string[]> => {
+  const { adapter, conn } = resolve(ai, key)
+  return adapter.models(conn)
+}
+
+/** Faz uma chamada real e curta: valida chave, modelo e saldo de uma vez. */
+export async function testAI(ai: AIConfig, key: string | null): Promise<{ ms: number }> {
+  if (!ai.model.trim()) throw new AIError('Escolha um modelo.')
+  const start = Date.now()
+  await callAI(ai, key, {
+    system: 'Responda em uma palavra.', maxTokens: 200, quick: true,
+    turns: [{ role: 'user', parts: [{ type: 'text', text: 'Responda apenas: ok' }] }]
+  }, () => {}, AbortSignal.timeout(45_000))
+  return { ms: Date.now() - start }
+}
